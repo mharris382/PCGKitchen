@@ -28,7 +28,6 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return PCGUtilsDynMeshNodeColor::Title; }
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif
 
 	/**
@@ -37,8 +36,7 @@ public:
 	 * @Data mode reads one value per input from the input's @Data domain: a number (Integer32, Integer64, Float or
 	 * Double) of 0 or more. The @Data. prefix is optional on DynMesh data. The attribute is required on every
 	 * input: an input without it, with a non-numeric value, or with a negative value fails with an error and is
-	 * skipped; the constant is never used as a fallback. Builder inputs are refused in @Data mode, because a
-	 * Builder has no @Data until it is realized.
+	 * skipped; the constant is never used as a fallback. A Builder's @Data is read the same way.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FPCGUtilsInputShorthandDoubleAbs BevelDistance;
@@ -62,7 +60,7 @@ public:
 	/** Smallest positive offset retained by Clamp Overlap, in mesh units. Per Vertex omits edges incident
 	 * to endpoints that cannot retain this amount, then rebuilds the remaining bevel. It does not leave
 	 * coincident bevel vertices or zero-area faces. @Data mode requires a non-negative numeric
-	 * MinimumBevelDistance on each realized mesh; Builders require a constant while clamping is enabled.
+	 * MinimumBevelDistance on each input.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Clamping", meta=(PCG_Overridable, EditCondition="bClampOverlap", EditConditionHides))
 	FPCGUtilsInputShorthandDoubleAbs MinimumBevelDistance;
@@ -78,7 +76,7 @@ public:
 	/** Same normal-agreement comparison and visual preview as Select By Normal, applied between adjacent faces.
 	 * Default Less or Equal at 45 degrees with Unsigned Comparison keeps unsigned normal differences of at least
 	 * 45 degrees (raw turns from 45 to 135 degrees). Opposite normals count as aligned.
-	 * Attribute thresholds are required numeric @Data values on each input mesh; realize Builders first in that mode.
+	 * Attribute thresholds are required numeric @Data values on each input.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Filtering", meta=(PCG_Overridable,
 		EditCondition="bFilterByFaceAngle", EditConditionHides, DisplayName="Face Normal Comparison"))
@@ -105,7 +103,7 @@ public:
 	 * @Data mode reads one value per input from the input's @Data domain: a number (Integer32, Integer64, Float or
 	 * Double) of 0 or more. The @Data. prefix is optional on DynMesh data. Required on every input while Filter By Edge
 	 * Length is on: an input without it, with a non-numeric value, or with a negative value fails with an error and is
-	 * skipped; the constant is never used as a fallback. Builder inputs are refused in @Data mode.
+	 * skipped; the constant is never used as a fallback. A Builder's @Data is read the same way.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Filtering", meta=(PCG_Overridable,
 		EditCondition="bFilterByEdgeLength", EditConditionHides, DisplayName="Minimum Length Factor"))
@@ -154,10 +152,6 @@ public:
 		OutElementType = UE::Geometry::EGeometryElementType::Edge;
 		return true;
 	}
-
-	/** A Builder carries no @Data until realized; distance, enabled minimum and angle thresholds must be constants. */
-	virtual bool SupportsDeferredBuilderProcessing() const override
-	{ return BevelDistance.IsConstant() && (!bClampOverlap || MinimumBevelDistance.IsConstant()) && (!bFilterByEdgeLength || MinimumEdgeLengthFactor.IsConstant()) && (!bFilterByFaceAngle || FaceAngleComparison.ThresholdInput == EPCGUtilsPointInputValueType::Constant) && Super::SupportsDeferredBuilderProcessing(); }
 
 	/** Opts in to per-endpoint Bevel Distance: the base adds the Painter pin, refuses Builders and resolves it. */
 	virtual const FPCGUtilsDynMeshVertexScaleModifier* GetVertexScaleModifier() const override { return &VertexScale; }

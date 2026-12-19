@@ -28,11 +28,12 @@ struct FPCGContext;
  *
  * A factory is an attribute set (experiment, 2026-11-24): it derives from UPCGParamData, so it has metadata of its
  * own (@Data and Elements) and its Crc folds that metadata in. That alone changes nothing for a factory family.
- * A family opts in to being edited by ordinary attribute nodes with two more steps:
- * derive its type info from FPCGDataTypeInfoParam (so its wire fits attribute set pins), and override DuplicateData
- * to return its own class with its own fields copied (attribute nodes edit a duplicate, never the instance they
- * were given, so "immutable once emitted" still holds). A family that does neither is as closed as before; the
- * inherited DuplicateData would give a plain attribute set, but nothing can reach it through a pin.
+ * A family opts in to being edited by ordinary attribute nodes by overriding DuplicateData to return its own class with
+ * its own fields copied (attribute nodes edit a duplicate, never the instance they were given, so "immutable once
+ * emitted" still holds). DynMesh Builders do (2026-12-19): see UPCGUtilsDynMeshBuilderFactoryData. For a family that does
+ * not, the inherited DuplicateData gives a plain attribute set, so an attribute node (whose pins take any data) turns the
+ * factory into one and the node after it finds no factory. To fit attribute set pins as well, a family derives its type
+ * info from FPCGDataTypeInfoParam.
  */
 UCLASS(Abstract, BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|Core")
 class PCGKITCHENCORE_API UPCGUtilsFactoryData : public UPCGParamData

@@ -10,6 +10,7 @@
 class UPCGBasePointData;
 class UPCGSplineData;
 namespace UE::Geometry { class FDynamicMesh3; }
+class UPCGData;
 class UPCGSpatialData;
 class UPCGUtilsComponentModifier;
 
@@ -36,6 +37,8 @@ struct PCGKITCHENMODIFIERS_API FPCGUtilsModifierWarning
 	FText Message;
 	/** Where to draw the warning in the viewport, when it is about one place. */
 	TOptional<FVector> WorldLocation;
+	/** An @Data setting could not be read: the data it was read for has no output. Logged as an error. */
+	bool bIsError = false;
 };
 
 /**
@@ -62,6 +65,8 @@ struct PCGKITCHENMODIFIERS_API FPCGUtilsModifierContext
 	TOptional<FTransform> ReferenceFrame;
 	/** Optional sink for warnings. */
 	TArray<FPCGUtilsModifierWarning>* Warnings = nullptr;
+	/** Which input of a node the data is, for messages; INDEX_NONE on a component. */
+	int32 InputIndex = INDEX_NONE;
 
 	template <typename T>
 	T* NewData() const { return FPCGContext::NewObject_AnyThread<T>(PCGContext); }
@@ -78,6 +83,10 @@ struct PCGKITCHENMODIFIERS_API FPCGUtilsModifierContext
  * several (Array, unfused Mirror). The output must be initialised from the input so its metadata and @Data
  * survive; copies take their source's metadata entry as parent.
  *
+ * Parameters: declare value settings as input shorthands (FPCGUtilsInputShorthand*, constant or @Data). The runners call
+ * ResolveDataValues for every input first, so a Modify function only reads Constant. Declare settings PCG_Overridable:
+ * a node that holds the modifier as an overridable object gets a pin for each.
+ *
  * An editor widget for a modifier is registered against its class in PCGUtilsEditor; the modifier itself knows
  * nothing about it.
  */
@@ -88,14 +97,26 @@ class PCGKITCHENMODIFIERS_API UPCGUtilsComponentModifier : public UObject
 
 public:
 	/** Off: the stack skips this modifier, as if it were not there. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Modifier")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Modifier", meta=(PCG_NotOverridable))
 	bool bEnabled = true;
 
 #if WITH_EDITORONLY_DATA
 	/** Draw this modifier's part of the preview while the component is selected. */
-	UPROPERTY(EditAnywhere, Category="Modifier")
+	UPROPERTY(EditAnywhere, Category="Modifier", meta=(PCG_NotOverridable))
 	bool bShowVisualization = true;
 #endif
+
+	virtual void Serialize(FArchive& Ar) override;
+
+	/**
+	 * This modifier with every @Data setting read from InData's @Data domain, ready to modify InData. Returns this when
+	 * no setting is in @Data mode. Returns null, with an error per setting in the context, when one could not be read:
+	 * the data then has no output. Safe on worker threads.
+	 */
+	const UPCGUtilsComponentModifier* ResolveDataValues(const FPCGUtilsModifierContext& Context, const UPCGData* InData, EPCGUtilsModifierTarget Target) const;
+
+	/** False when a setting has no effect with the other settings as they are, or on this kind of data: its attribute is then not needed. */
+	virtual bool IsSettingUsed(FName SettingName, EPCGUtilsModifierTarget Target) const { return true; }
 
 	virtual EPCGUtilsModifierTarget GetSupportedTargets() const { return EPCGUtilsModifierTarget::None; }
 	bool SupportsTarget(EPCGUtilsModifierTarget Target) const { return EnumHasAnyFlags(GetSupportedTargets(), Target); }

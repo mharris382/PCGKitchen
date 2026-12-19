@@ -120,7 +120,8 @@ public:
 
 /**
  * Blender's Array modifier as a node: copies of points, of a spline, or of a DynMesh or Builder, in a line, by a
- * repeated transform, or round a circle. The settings are the Array modifier's own, the ones a component's stack shows.
+ * repeated transform, or round a circle. The settings are the Array modifier's own, the ones a component's stack shows,
+ * and each has an override pin.
  */
 UCLASS(BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|Modifiers",
 	meta=(Keywords="DynMesh mesh builder points spline path array duplicate repeat copies line circle radial modifier repeated materials append with"))
@@ -137,8 +138,11 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 #endif
 
-	/** The Array modifier this node runs: the same object, with the same settings, a component's modifier stack holds. */
-	UPROPERTY(EditAnywhere, Instanced, NoClear, BlueprintReadWrite, Category="Settings", meta=(ShowInnerProperties))
+	/**
+	 * The Array modifier this node runs: the same object, with the same settings, a component's modifier stack holds.
+	 * Overridable, so PCG gives the node a pin for every setting in it.
+	 */
+	UPROPERTY(EditAnywhere, Instanced, NoClear, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable, ShowInnerProperties))
 	TObjectPtr<UPCGUtilsArrayModifier> Array;
 
 	virtual void GetModifiers(TArray<const UPCGUtilsComponentModifier*>& OutModifiers) const override { OutModifiers.Add(Array); }
@@ -146,7 +150,7 @@ public:
 
 /**
  * Blender's Mirror modifier as a node: a reflected copy of points, of a spline, or of a DynMesh or Builder, across up
- * to three planes. The settings are the Mirror modifier's own. Connect a point, a DynMesh or a Builder to Mirror Object
+ * to three planes. The settings are the Mirror modifier's own, and each has an override pin. Connect a point, a DynMesh or a Builder to Mirror Object
  * to mirror about that object's frame instead of Space.
  */
 UCLASS(BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|Modifiers",
@@ -168,8 +172,9 @@ public:
 	 * The Mirror modifier this node runs: the same object a component's modifier stack holds. Mirror Space and Mirror
 	 * Component Name name components, which a node has none of: leave Mirror Space on Component (the node's Space) and
 	 * use the Mirror Object pin for another frame. Whatever is connected to Mirror Object is always used.
+	 * Overridable, so PCG gives the node a pin for every other setting in it.
 	 */
-	UPROPERTY(EditAnywhere, Instanced, NoClear, BlueprintReadWrite, Category="Settings", meta=(ShowInnerProperties))
+	UPROPERTY(EditAnywhere, Instanced, NoClear, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable, ShowInnerProperties))
 	TObjectPtr<UPCGUtilsMirrorModifier> Mirror;
 
 	virtual void GetModifiers(TArray<const UPCGUtilsComponentModifier*>& OutModifiers) const override { OutModifiers.Add(Mirror); }
@@ -198,7 +203,10 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 #endif
 
-	/** Applied in order, top first: each modifier receives every result of the one above it. */
+	/**
+	 * Applied in order, top first: each modifier receives every result of the one above it. A list has no override pins;
+	 * switch a modifier's setting to @Data to read it from each input's @Data domain instead.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings")
 	FPCGUtilsModifierStack Stack;
 

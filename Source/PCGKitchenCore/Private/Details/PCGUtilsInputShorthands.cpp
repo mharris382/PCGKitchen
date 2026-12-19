@@ -78,6 +78,11 @@ namespace PCGUtilsInputShorthands
 				OutExpected = LOCTEXT("ExpectRotator", "a Rotator");
 				return Source == E::Rotator;
 			}
+			else if constexpr (std::is_same_v<T, FTransform>)
+			{
+				OutExpected = LOCTEXT("ExpectTransform", "a Transform");
+				return Source == E::Transform;
+			}
 			else if constexpr (std::is_same_v<T, FName> || std::is_same_v<T, FString>)
 			{
 				OutExpected = LOCTEXT("ExpectText", "a Name or String");
@@ -205,6 +210,17 @@ namespace PCGUtilsInputShorthands
 				if (TagType == NAME_StrProperty) { Slot << OutConstant; return true; }
 				return false;
 			}
+			else if constexpr (std::is_same_v<T, FVector> || std::is_same_v<T, FRotator> || std::is_same_v<T, FTransform>)
+			{
+				UScriptStruct* ValueStruct = TBaseStructure<T>::Get();
+				if (TagType == NAME_StructProperty && Tag.GetType().GetParameterCount() >= 1
+					&& Tag.GetType().GetParameterName(0) == ValueStruct->GetFName())
+				{
+					ValueStruct->SerializeItem(Slot, &OutConstant, nullptr);
+					return true;
+				}
+				return false;
+			}
 			else
 			{
 				return false;
@@ -315,6 +331,7 @@ namespace PCGUtilsInputShorthands
 	PCGUTILS_READ_OVERLOAD(FVector)
 	PCGUTILS_READ_OVERLOAD(FVector4)
 	PCGUTILS_READ_OVERLOAD(FRotator)
+	PCGUTILS_READ_OVERLOAD(FTransform)
 	PCGUTILS_READ_OVERLOAD(FName)
 	PCGUTILS_READ_OVERLOAD(FString)
 
@@ -379,6 +396,7 @@ bool FPCGUtilsInputShorthandMaterial::TryReadDataValue(const UPCGData* InData, F
 	MACRO(Vector, FVector, false, 0, false, 0) \
 	MACRO(Vector4, FVector4, false, 0, false, 0) \
 	MACRO(Rotator, FRotator, false, 0, false, 0) \
+	MACRO(Transform, FTransform, false, 0, false, 0) \
 	MACRO(Name, FName, false, 0, false, 0) \
 	MACRO(String, FString, false, 0, false, 0)
 
@@ -410,6 +428,93 @@ bool FPCGUtilsInputShorthandMaterial::TryReadDataValue(const UPCGData* InData, F
 	}
 
 PCGUTILS_FOREACH_INPUT_SHORTHAND(PCGUTILS_INPUT_SHORTHAND_IMPL)
+
+namespace PCGUtilsInputShorthands
+{
+	namespace
+	{
+		template <typename ValueType, typename ShorthandType>
+		bool ResolveOne(void* Address, const UPCGData* InData, const FText& Label, int32 InputIndex, FText& OutError)
+		{
+			ShorthandType& Shorthand = *static_cast<ShorthandType*>(Address);
+			ValueType Value{};
+			if (!Shorthand.TryReadDataValue(InData, Value, OutError, Label, InputIndex))
+			{
+				return false;
+			}
+			if constexpr (std::is_same_v<ValueType, FSoftObjectPath>)
+			{
+				Shorthand.Constant = decltype(Shorthand.Constant)(Value);
+			}
+			else
+			{
+				Shorthand.Constant = MoveTemp(Value);
+			}
+			Shorthand.Input = EPCGUtilsInputValueType::Constant;
+			return true;
+		}
+
+		bool IsInputShorthand(const FStructProperty* Property)
+		{
+			return Property->ArrayDim == 1 && Property->Struct && Property->Struct->IsChildOf(FPCGUtilsInputShorthandBase::StaticStruct());
+		}
+	}
+
+	bool HasDataValues(const UStruct* Type, const void* Container)
+	{
+		for (TFieldIterator<FStructProperty> It(Type); It; ++It)
+		{
+			if (IsInputShorthand(*It) && It->ContainerPtrToValuePtr<FPCGUtilsInputShorthandBase>(Container)->IsAttribute())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool ResolveDataValues(const UStruct* Type, void* Container, const UPCGData* InData,
+		TFunctionRef<bool(FName SettingName)> IsUsed, int32 InputIndex, TArray<FText>& OutErrors)
+	{
+		bool bResolved = true;
+		for (TFieldIterator<FStructProperty> It(Type); It; ++It)
+		{
+			if (!IsInputShorthand(*It))
+			{
+				continue;
+			}
+			FPCGUtilsInputShorthandBase* Base = It->ContainerPtrToValuePtr<FPCGUtilsInputShorthandBase>(Container);
+			if (!Base->IsAttribute() || !IsUsed(It->GetFName()))
+			{
+				continue;
+			}
+			if (Base->Attribute.GetSelection() == EPCGAttributePropertySelection::Attribute && Base->Attribute.GetDomainName().IsNone())
+			{
+				Base->Attribute.SetDomainName(PCGDataConstants::DataDomainName, /*bResetExtraNames=*/false);
+			}
+
+			const UScriptStruct* Struct = It->Struct;
+			const FText Label = FText::FromString(FName::NameToDisplayString(It->GetName(), Struct == FPCGUtilsInputShorthandBoolean::StaticStruct()));
+			FText Error = FText::Format(LOCTEXT("UnknownShorthand", "{0}: @Data mode is not supported for the setting type {1}"),
+				Label, FText::FromName(Struct->GetFName()));
+			bool bRead = false;
+#define PCGUTILS_RESOLVE_SHORTHAND(_NAME, _TYPE, ...) \
+			if (Struct == FPCGUtilsInputShorthand##_NAME::StaticStruct()) \
+			{ \
+				bRead = ResolveOne<_TYPE, FPCGUtilsInputShorthand##_NAME>(Base, InData, Label, InputIndex, Error); \
+			}
+			PCGUTILS_FOREACH_INPUT_SHORTHAND(PCGUTILS_RESOLVE_SHORTHAND)
+			PCGUTILS_RESOLVE_SHORTHAND(StaticMesh, FSoftObjectPath)
+			PCGUTILS_RESOLVE_SHORTHAND(Material, FSoftObjectPath)
+#undef PCGUTILS_RESOLVE_SHORTHAND
+			if (!bRead)
+			{
+				OutErrors.Add(Error);
+				bResolved = false;
+			}
+		}
+		return bResolved;
+	}
+}
 
 #undef PCGUTILS_INPUT_SHORTHAND_IMPL
 #undef PCGUTILS_FOREACH_INPUT_SHORTHAND

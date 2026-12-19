@@ -256,14 +256,7 @@ bool UPCGDynMeshDisplaceSettings::UseSeed() const
 
 bool UPCGDynMeshDisplaceSettings::SupportsDeferredBuilderProcessing() const
 {
-	return DisplaceSource == EPCGUtilsDynMeshDisplaceSource::Random && !UsesDataRange() && !UsesVertexScalePainter();
-}
-
-bool UPCGDynMeshDisplaceSettings::UsesDataRange() const
-{
-	return DirectionMode == EPCGUtilsDynMeshDisplaceDirection::PerAxis
-		? (!OffsetMin.IsConstant() || !OffsetMax.IsConstant())
-		: (!DistanceMin.IsConstant() || !DistanceMax.IsConstant());
+	return DisplaceSource == EPCGUtilsDynMeshDisplaceSource::Random && !UsesVertexScalePainter();
 }
 
 FString UPCGDynMeshDisplaceSettings::GetAdditionalTitleInformation() const

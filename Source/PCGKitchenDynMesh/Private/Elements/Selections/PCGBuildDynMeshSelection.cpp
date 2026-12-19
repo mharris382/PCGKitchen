@@ -342,6 +342,7 @@ void FPCGBuildDynMeshSelectionElement::ExecuteBuilderInput(FPCGContext* Context,
 	UPCGUtilsDynMeshProcessBuilderFactoryData* Decorator =
 		PCGUtilsAsyncObjects::NewObject<UPCGUtilsDynMeshProcessBuilderFactoryData>(Context);
 	Decorator->ChildBuilder = Builder;
+	Decorator->InheritDataDomain();
 	Decorator->Operation = MakeShared<FPCGRealizeSelectionBuilderOperation>(MoveTemp(WeakFactories), ElementType);
 	Decorator->SelectionHandoff = EPCGUtilsDynMeshBuilderSelectionHandoff::OutputSelectionData;
 

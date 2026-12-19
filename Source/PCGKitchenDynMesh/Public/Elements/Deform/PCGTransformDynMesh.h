@@ -52,7 +52,7 @@ enum class EPCGUtilsDynMeshTransformSpace : uint8
  * and a deferred Builder decorator stores it and runs it per seed when the chain is materialized. It captures
  * every setting it needs at construction and never reaches back into a PCG context for them. Offset, Rotation and
  * Scale are captured as shorthands and read per mesh when it runs: a constant is its own value, an @Data shorthand is
- * read from that mesh's @Data (which a Builder does not have, so the node refuses Builders in @Data mode).
+ * read from that mesh's @Data (a deferred run finds the Builder's @Data there).
  */
 class PCGKITCHENDYNMESH_API FPCGUtilsDynMeshTransformOperation final : public FPCGUtilsDynMeshProcessOperation
 {
@@ -126,7 +126,6 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return PCGUtilsDynMeshNodeColor::Title; }
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif
 
 	/**
@@ -135,7 +134,7 @@ public:
 	 * @Data mode reads one value per input from the input's @Data domain: a Vector, or a number (Integer32, Integer64,
 	 * Float or Double) used on all three axes (default attribute 'TransformOffset'). The attribute is required on every
 	 * input in that mode: an input without it, or with another type, fails with an error and is skipped; the constant is
-	 * never a fallback. Builder inputs are refused in @Data mode, because a Builder has no @Data until it is realized.
+	 * never a fallback. A Builder's @Data is read the same way.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FPCGUtilsInputShorthandVector Offset;
@@ -145,8 +144,8 @@ public:
 	 * after Scale and before Offset. Default constant (0, 0, 0).
 	 *
 	 * @Data mode reads one value per input from the input's @Data domain: a Rotator (default attribute
-	 * 'TransformRotation'). Required on every input in that mode; the constant is never a fallback. Builder inputs are
-	 * refused in @Data mode.
+	 * 'TransformRotation'). Required on every input in that mode; the constant is never a fallback. A Builder's
+	 * @Data is read the same way.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FPCGUtilsInputShorthandRotator Rotation;
@@ -157,7 +156,7 @@ public:
 	 *
 	 * @Data mode reads one value per input from the input's @Data domain: a Vector, or a number (Integer32, Integer64,
 	 * Float or Double) used on all three axes (default attribute 'TransformScale'). Required on every input in that mode;
-	 * the constant is never a fallback. Builder inputs are refused in @Data mode.
+	 * the constant is never a fallback. A Builder's @Data is read the same way.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FPCGUtilsInputShorthandVector Scale;
@@ -254,12 +253,11 @@ public:
 
 	/**
 	 * Fully implemented through CreateProcessOperation, so it is safe to expose the Builder contract; except while Vertex
-	 * Scale reads a Painter, which a Builder chain does not keep, or while Offset, Rotation or Scale is read from @Data,
-	 * which a Builder does not have until it is realized.
+	 * Scale reads a Painter, which a Builder chain does not keep.
 	 */
 	virtual bool SupportsDeferredBuilderProcessing() const override
 	{
-		return !UsesVertexScalePainter() && Offset.IsConstant() && Rotation.IsConstant() && Scale.IsConstant();
+		return !UsesVertexScalePainter();
 	}
 
 	/** Opts in to a per-vertex blend weight: the base adds the Painter pin, refuses Builders and resolves it. */

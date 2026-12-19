@@ -40,7 +40,11 @@ public:
 		return PrimaryBuilder && OperandBuilder && PrimaryBuilder->GetCarriedFitting(OutFitting);
 	}
 
+	/** InA, as for DynMesh inputs. */
+	virtual const UPCGUtilsDynMeshBuilderFactoryData* GetDataDomainSource() const override { return PrimaryBuilder; }
+
 protected:
+	virtual void CopyNativeMembersTo(UPCGUtilsDynMeshBuilderFactoryData& Copy) const override;
 	virtual TSharedPtr<FPCGUtilsDynMeshBuilderOperation> CreateOperationInternal() const override;
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 };

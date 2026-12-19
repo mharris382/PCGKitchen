@@ -36,7 +36,6 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FString GetAdditionalTitleInformation() const override;
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return PCGUtilsDynMeshNodeColor::Title; }
 	/** Two palette entries, Simplify and Decimate (Mode Ratio). Every mode is on the placed node. */
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
@@ -206,8 +205,7 @@ public:
 
 	virtual TSharedPtr<const FPCGUtilsDynMeshProcessOperation> CreateProcessOperation(FPCGContext*) const override;
 	virtual bool GetRequiredSelectionDomain(UE::Geometry::EGeometryElementType& OutElementType) const override;
-	/** A Builder carries no @Data until realized, so settings of the current Mode read from @Data only run on realized meshes. */
-	virtual bool SupportsDeferredBuilderProcessing() const override;
+	virtual bool SupportsDeferredBuilderProcessing() const override { return true; }
 
 protected:
 	virtual FPCGElementPtr CreateElement() const override;

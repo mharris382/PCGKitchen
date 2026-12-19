@@ -172,8 +172,8 @@ then Y, then Z from it. So:
   together even with Average Coincident Vertices off;
 - moving the actor does not reshuffle the offsets; moving the geometry upstream does.
 
-**Builders.** Randomize decorates a Builder chain (the result equals realizing first) when its range is Constant
-and Vertex Scale does not use a Painter. The context seed is part of the decorator's identity.
+**Builders.** Randomize decorates a Builder chain (the result equals realizing first) unless Vertex Scale uses
+a Painter. The context seed is part of the decorator's identity.
 
 ### Limit To Triangle Size
 

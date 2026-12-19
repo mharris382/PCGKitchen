@@ -340,18 +340,7 @@ UPCGDynMeshInsetSettings::UPCGDynMeshInsetSettings()
 FText UPCGDynMeshInsetSettings::GetDefaultNodeTitle() const { return LOCTEXT("Title", "DynMesh | Inset Faces"); }
 FText UPCGDynMeshInsetSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("Tooltip", "Insets selected faces (negative distance outsets). Distance is a constant or is read per input from an @Data attribute. The inner faces are the result selection by default; border faces or both are optional. Can assign a named result PolyGroup and emit a reusable Selector on the Result pin. Supports DynMesh, Selection and Builder inputs (Builders only with a constant Distance).");
-}
-
-EPCGChangeType UPCGDynMeshInsetSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGDynMeshInsetSettings, Distance))
-	{
-		// Switching Distance between Constant and @Data decides whether the main pin accepts Builders.
-		ChangeType |= EPCGChangeType::Structural;
-	}
-	return ChangeType;
+	return LOCTEXT("Tooltip", "Insets selected faces (negative distance outsets). Distance is a constant or is read per input from an @Data attribute. The inner faces are the result selection by default; border faces or both are optional. Can assign a named result PolyGroup and emit a reusable Selector on the Result pin. Supports DynMesh, Selection and Builder inputs.");
 }
 #endif
 

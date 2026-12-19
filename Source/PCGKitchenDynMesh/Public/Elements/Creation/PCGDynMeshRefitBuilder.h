@@ -47,6 +47,9 @@ class PCGKITCHENDYNMESH_API UPCGDynMeshRefitBuilderData : public UPCGUtilsDynMes
 	/** The source's fitting with only the overridden settings replaced. None for Retarget and the legacy Refit options. */
 	virtual bool GetCarriedFitting(FPCGUtilsFittingDetails &OutFitting) const override;
 
+	/** The Builder it modifies. */
+	virtual const UPCGUtilsDynMeshBuilderFactoryData* GetDataDomainSource() const override { return Source; }
+
   protected:
 	virtual TSharedPtr<FPCGUtilsDynMeshBuilderOperation> CreateOperationInternal() const override;
 	virtual void AddToCrc(FArchiveCrc32 &Ar, bool bFullDataCrc) const override;

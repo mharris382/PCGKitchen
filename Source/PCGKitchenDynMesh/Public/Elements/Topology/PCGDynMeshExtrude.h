@@ -46,7 +46,6 @@ public:
 	virtual FName GetDefaultNodeName() const override { return TEXT("DynMeshExtrude"); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif
 
 	/**
@@ -55,8 +54,7 @@ public:
 	 * @Data mode reads one value per input from the input's @Data domain: a number (Integer32, Integer64, Float or
 	 * Double), for example PathHeight carried over from a path. The @Data. prefix is optional on DynMesh data. The
 	 * attribute is required on every input: an input without it, or with a non-numeric value, fails with an error
-	 * and is skipped; the constant is never used as a fallback. Builder inputs are refused in @Data mode, because
-	 * a Builder has no @Data until it is realized.
+	 * and is skipped; the constant is never used as a fallback. A Builder's @Data is read the same way.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FPCGUtilsInputShorthandDouble Distance;
@@ -141,15 +139,6 @@ public:
 	{
 		OutElementType = UE::Geometry::EGeometryElementType::Face;
 		return true;
-	}
-
-	/**
-	 * A Builder carries no @Data until realized, so @Data-driven Distance only runs on realized meshes; a Painter-driven
-	 * Vertex Scale is refused by the base (Super).
-	 */
-	virtual bool SupportsDeferredBuilderProcessing() const override
-	{
-		return Distance.IsConstant() && Super::SupportsDeferredBuilderProcessing();
 	}
 
 	/** Opts in to per-vertex Distance: the base adds the Painter pin, refuses Builders and resolves it. */

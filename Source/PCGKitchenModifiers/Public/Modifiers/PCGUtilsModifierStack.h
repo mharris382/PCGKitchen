@@ -72,6 +72,14 @@ struct PCGKITCHENMODIFIERS_API FPCGUtilsModifierPath
 	void Add(const FSplinePoint& Point, int32 SourceIndex) { Points.Add(Point); SourceIndices.Add(SourceIndex); }
 };
 
+/** One point a modifier puts out: a copy of a source point, where it goes, and which copy (Array) or side (Mirror) it is in. */
+struct FPCGUtilsModifierPlacedPoint
+{
+	int32 Source = INDEX_NONE;
+	int32 Group = 0;
+	FMatrix LocalToModifier = FMatrix::Identity;
+};
+
 /** Shared helpers for writing modifiers. */
 struct PCGKITCHENMODIFIERS_API FPCGUtilsModifierHelpers
 {
@@ -90,6 +98,14 @@ struct PCGKITCHENMODIFIERS_API FPCGUtilsModifierHelpers
 	 * modifier can then write per-copy attributes. Transforms are left as copied; set them afterwards.
 	 */
 	static UPCGBasePointData* NewPointsFrom(const FPCGUtilsModifierContext& Context, const UPCGBasePointData* Source, const TArray<int32>& SourceIndices);
+
+	/**
+	 * Appends the placed points to Out, made from Source as NewPointsFrom makes them. bMerge: all in one point data, with
+	 * the group written per point. Otherwise one point data per group, in the order the groups first appear, with the
+	 * group written to its @Data domain. GroupAttributeName None writes no attribute.
+	 */
+	static void AppendPlacedPoints(const FPCGUtilsModifierContext& Context, const UPCGBasePointData* Source,
+		TConstArrayView<FPCGUtilsModifierPlacedPoint> Placed, bool bMerge, FName GroupAttributeName, TArray<UPCGBasePointData*>& Out);
 
 	/** Applies a modifier-space matrix to a path's control point (location, tangents, rotation, scale). */
 	static FSplinePoint TransformSplinePoint(const FSplinePoint& Point, const FMatrix& Matrix);
@@ -110,8 +126,11 @@ struct PCGKITCHENMODIFIERS_API FPCGUtilsModifierHelpers
 	/** Copies every @Data attribute of From onto To (replacing same-named ones). For carrying modifier attributes across a data-type conversion. */
 	static void CopyDataDomain(const UPCGData* From, UPCGData* To);
 
-	/** Logs a stack's warnings as node warnings, prefixed with the owner's name. */
-	static void LogWarningsOnGraph(FPCGContext* PCGContext, const UObject* Owner, const TArray<FPCGUtilsModifierWarning>& Warnings);
+	/**
+	 * Logs a stack's warnings as node warnings, and its errors as node errors, prefixed with the owner's name when there
+	 * is one. bLogWarnings false logs the errors only.
+	 */
+	static void LogWarningsOnGraph(FPCGContext* PCGContext, const UObject* Owner, const TArray<FPCGUtilsModifierWarning>& Warnings, bool bLogWarnings = true);
 
 	/**
 	 * Runs Owner's stack on point data and logs its warnings unless bLogWarnings is false. Returns {In} when Owner has no stack or

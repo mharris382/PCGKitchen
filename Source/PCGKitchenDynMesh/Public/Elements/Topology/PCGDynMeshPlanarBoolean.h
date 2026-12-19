@@ -101,13 +101,11 @@ public:
 	virtual FName GetDefaultNodeName() const override { return TEXT("DynMeshPlanarBoolean"); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif
 	virtual FString GetAdditionalTitleInformation() const override;
 	virtual TSharedPtr<const FPCGUtilsDynMeshProcessOperation> CreateProcessOperation(FPCGContext* Context) const override;
 
-	/** A Builder has no @Data until realized: Builders work only while every shorthand this node reads is Constant. */
-	virtual bool SupportsDeferredBuilderProcessing() const override;
+	virtual bool SupportsDeferredBuilderProcessing() const override { return true; }
 
 	/** Planar booleans the areas two surfaces cover on one plane; Projected cuts A along B's outline seen along a direction. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings, meta=(PCG_Overridable))

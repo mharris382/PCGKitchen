@@ -319,20 +319,18 @@ realised mesh. The chain's Selectors decide which vertices are written, exactly 
 The Painter on the `Painter` pin is captured when the node runs and becomes part of the Builder's cache identity, so
 changing any Painter setting (or a Selector, or a setting on the paint node) re-realises the chain.
 
-A Builder has no `@Data` and no input order until it is realised, so these refuse Builders with a graph error naming
-the Painter and the setting (the Builder is skipped):
+Painters that read `@Data` read the Builder's own (2026-12-19). A Builder has no input order until it is realised, so
+this Painter refuses Builders with a graph error naming it (the Builder is skipped):
 
 | Refused in a Builder | Why | Instead |
 |---|---|---|
-| **Painter \| Constant** with `Value` (or `Color`) set to an attribute | reads the mesh's `@Data` | a constant |
-| **Painter \| Blur** with `Radius` set to an attribute | reads the mesh's `@Data` | a constant |
 | **Painter \| From Points** (was By Vertex ID) | pairs its point datasets with the paint node's inputs in order | realise first |
 
 Composites (Painter Math, Combine Painters, Selection Painter Switch, Blur's source) are refused when any Painter
 inside them is. Everything else works deferred: Axis Gradient, Bounds Brush, Distance, Random Value by Mesh Island,
-Constant and Blur with constants, and the composites. A Painter says whether it can through
-`UPCGUtilsDynMeshPainterFactoryData::CanEvaluateDeferred(OutReason)`; a new Painter that reads per-target data must
-override it. Implementation: the node overrides the process base's `GatherDeferredBuilderDependencies`, which hands the
+Constant, Blur, and the composites. A Painter says whether it can through
+`UPCGUtilsDynMeshPainterFactoryData::CanEvaluateDeferred(OutReason)`; a new Painter that depends on the order of the
+paint node's inputs must override it. Implementation: the node overrides the process base's `GatherDeferredBuilderDependencies`, which hands the
 Painter to each deferred decorator as a data dependency, so `PCGUtilsDynMesh` still knows nothing about Painters.
 
 With **Paint LODs From Highest Detail** on, or a Painter used as a per-vertex amount (Extrude, Displace), the node reads
@@ -423,6 +421,13 @@ Color writes use shared seam-aware overlay helpers. A newly required overlay is 
 existing split overlay, the evaluated result is written to every color element of that geometric vertex, so a written
 channel has one value per vertex. With an existing base color, each element keeps its own value in the channels that
 are not written, so their hard color seams survive.
+
+**Values of a selection (2026-12-19).** `Painter | From Selection` and `Painter | Selection Switch` paint `Selected Value`
+where the Selector selects and `Unselected Value` elsewhere. Each is a constant or a number read from the `@Data` of each
+mesh or Builder (defaults `SelectedValue`, `UnselectedValue`; a missing attribute is an error). On the Switch, a Painter
+wired to `Selected Painter` or `Unselected Painter` is used instead of that value, and the value is grayed out. Before,
+the Switch also had a Source setting per branch, and with that left on Constant a wired Painter was ignored. Coverage:
+`PCGUtils.Painter.SelectionSwitch.Branches`, `PCGUtils.DynMesh.Painter.DataDomain.*`.
 
 **Hard and soft borders (2026-12-18).** `Painter | From Selection` and `Painter | Selection Switch` paint a face Selector
 (By Normal, Boolean's `InB Faces`, In Bounds) per triangle: exactly the triangles that inspecting the Selector shows, with

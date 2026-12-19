@@ -651,7 +651,7 @@ FPCGDataTypeIdentifier UPCGUtilsDynMeshTopologyProcessBaseSettings::GetCurrentPi
 {
 	if (InPin && InPin->IsOutputPin() && InPin->Properties.Label == PCGUtilsDynMeshTopologyProcessConstants::ResultSelectorPin)
 	{
-		// Keep the Selector type even when @Data settings disable Builders and the process base falls back
+		// Keep the Selector type even when a setting (a Painter source) disables Builders and the process base falls back
 		// to the engine's dynamic-pin inference from the primary mesh input.
 		return InPin->Properties.AllowedTypes;
 	}

@@ -162,6 +162,7 @@ The nodes that bridge the two representations:
 | **Sample DynMesh** | Surface → points, matching the vanilla Mesh Sampler's sampling modes and metadata conventions, but scoped by a selection or Selector. |
 | **DynMesh Selection To Points** | The vertices a selection touches → points. |
 | **DynMesh Selection To Paths** | Selection boundaries → path data. |
+| **DynMesh \| To Bounds** | Bounding boxes of a mesh or selection as points: one per island (connected, by normal, PolyGroup, UV or material) or one around everything. See `Docs/PCGUtilsDynMesh/ToBounds.md`. |
 | **DynMesh \| Bound Selector To Points** | What a bound Selector selects → one point per triangle, edge or vertex, whichever the Selector is about. Inserted by itself when a bound Selector is wired onto a Point pin. |
 | **DynMesh \| From Bound Selector** | A bound Selector → the DynMesh it is bound to. Sample, Selection To Paths, Route Path and Trace Surface Path can also read a bound Selector directly (*Use Bound Selector*). |
 | **Select from Vertex IDs** | Points carrying vertex IDs → Selector. Switch its ID Mode to Triangle IDs (alias: *Selection From Triangle IDs*) to read triangle IDs instead, producing a triangle-native selection. |
@@ -179,7 +180,7 @@ whatever you place it on.
 
 Eleven Builder nodes cover the Geometry Script primitives (Box, Sphere, Capsule, Cylinder, Cone, Torus,
 Rectangle, Rounded Rectangle, Disc, Linear Stairs, Curved Stairs). `Builder | Star` adds a star prism with a fanned
-cap, and `Builder | Static Mesh` makes any Static Mesh asset (at a chosen LOD, materials kept) a Builder like the
+cap, `Builder | Image` makes the shapes of a texture a flat mesh (filled, or a band along their outlines), and `Builder | Static Mesh` makes any Static Mesh asset (at a chosen LOD, materials kept) a Builder like the
 others, fitted by the asset's own bounds. Every shape node is also listed as `DynMesh | <Shape>` (`DynMesh | Box`,
 `DynMesh | Sphere`, ...): the same node with **Output DynMesh** on, which puts the shape out as DynMesh data with no
 Builder step. Each exposes its parameters as normal
@@ -371,7 +372,8 @@ automatic source-change detection, and manual refresh. Its visualizer marks the 
 
 **Shape Path Component** produces an ordered path from an instanced shape generator rather than hand-edited
 control points — Circle, Arc, Rectangle, Polygon and Star are built in. It and the **Image Path** component (paths
-traced from a texture, see [Docs/PCGUtilsTextures.md](Docs/PCGUtilsTextures.md)) derive from
+traced from a texture, see [Docs/PCGUtilsTextures.md](Docs/PCGUtilsTextures.md); `Path | From Image` does the same on
+points in a graph) derive from
 `UPCGPathProviderComponent`, which gives both the same Path Data, modifier stack, regeneration on edits and moves,
 PCG bounds and editor behaviour. The editor draws a path component only while it is visible (Rendering > Visible),
 and clicking any of its lines or dots selects it. Its **Editor** category sets the colours (paths take Path Color
@@ -733,6 +735,7 @@ Deeper written documentation lives in `Docs/`:
 | `Docs/PCGUtilsVoxel.md` | The voxel contract, chunks, and the Voxel nodes |
 | `Docs/PCGUtilsSelectors.md` | Point selectors (`Selector \| In Bounds`), each domain's conversion to points, the per-domain wrappers, and how to add a selector or a domain |
 | `Docs/PCGUtilsDynMesh/PrimitiveBuilder.md` | Builder fitting, padding and alignment; `Builder \| Star` and `Builder \| Static Mesh` |
+| `Docs/PCGUtilsDynMesh/ToBounds.md` | `DynMesh \| To Bounds`: bounding boxes per island or around everything, as points |
 | `Docs/PCGUtilsDynMesh/OffsetSurface.md` | `DynMesh \| Offset Surface`: growing or shrinking a mesh along its faces, per-direction flags |
 | `Docs/PCGUtilsDynMesh/Displace.md` | `DynMesh \| Displace`: texture displacement, triplanar mapping, the per-vertex scale modifier |
 | `Docs/PCGUtilsNiagara.md` | `Niagara \| Write User Parameters`: writing attribute values and arrays to Niagara components |

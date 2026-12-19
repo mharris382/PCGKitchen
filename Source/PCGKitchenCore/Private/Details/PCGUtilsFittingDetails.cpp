@@ -87,7 +87,8 @@ void ApplyPadding(FBox &InOutBounds, const FVector &PaddingMin, const FVector &P
 		default: case EPCGUtilsScaleToFit::None:
 			break;
 		case EPCGUtilsScaleToFit::Fill:
-			FinalScale = (TargetSize[Axis] * Scale) / CandidateSize[Axis];
+			// An axis with no size cannot be stretched to fill anything.
+			FinalScale = CandidateSize[Axis] != 0.0 ? (TargetSize[Axis] * Scale) / CandidateSize[Axis] : Scale;
 			break;
 		case EPCGUtilsScaleToFit::Min:
 			FinalScale = MinMaxFit[0];
@@ -106,7 +107,8 @@ void ApplyPadding(FBox &InOutBounds, const FVector &PaddingMin, const FVector &P
 	void ScaleToFitAxes(
 		const EPCGUtilsFitMode Mode, const EPCGUtilsScaleToFit UniformFit,
 		const EPCGUtilsScaleToFit FitX, const EPCGUtilsScaleToFit FitY, const EPCGUtilsScaleToFit FitZ,
-		const FVector& TargetSize, const FVector& TargetScale, const FBox& InBounds, FVector& OutScale)
+		const FVector& TargetSize, const FVector& TargetScale, const FBox& InBounds, FVector& OutScale,
+		const bool bIgnoreFlatAxes)
 	{
 		if (Mode == EPCGUtilsFitMode::None)
 		{
@@ -122,9 +124,28 @@ void ApplyPadding(FBox &InOutBounds, const FVector &PaddingMin, const FVector &P
 
 		// Pack all three uniform scale options into a single FVector:
 		// X = smallest axis ratio (Min), Y = largest (Max), Z = average (Avg).
-		const FVector FitMinMax = FVector(
+		FVector FitMinMax = FVector(
 			FMath::Min3(XFactor, YFactor, ZFactor), FMath::Max3(XFactor, YFactor, ZFactor),
 			(XFactor + YFactor + ZFactor) / 3.0);
+		if (bIgnoreFlatAxes)
+		{
+			double Min = TNumericLimits<double>::Max();
+			double Max = 0.0;
+			double Sum = 0.0;
+			int32 Num = 0;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				if (CandidateSize[Axis] > UE_DOUBLE_KINDA_SMALL_NUMBER)
+				{
+					const double Factor = TargetSizeScaled[Axis] / CandidateSize[Axis];
+					Min = FMath::Min(Min, Factor);
+					Max = FMath::Max(Max, Factor);
+					Sum += Factor;
+					++Num;
+				}
+			}
+			FitMinMax = Num > 0 ? FVector(Min, Max, Sum / Num) : FVector::OneVector;
+		}
 
 		if (Mode == EPCGUtilsFitMode::Uniform)
 		{
@@ -219,7 +240,7 @@ void ApplyPadding(FBox &InOutBounds, const FVector &PaddingMin, const FVector &P
 void FPCGUtilsScaleToFitDetails::Process(const FVector& TargetSize, const FVector& TargetScale, const FBox& InBounds, FVector& OutScale) const
 {
 	OutScale = TargetScale;
-	PCGUtilsFitting::ScaleToFitAxes(ScaleToFitMode, ScaleToFit, ScaleToFitX, ScaleToFitY, ScaleToFitZ, TargetSize, TargetScale, InBounds, OutScale);
+	PCGUtilsFitting::ScaleToFitAxes(ScaleToFitMode, ScaleToFit, ScaleToFitX, ScaleToFitY, ScaleToFitZ, TargetSize, TargetScale, InBounds, OutScale, bIgnoreFlatAxes);
 }
 
 bool FPCGUtilsScaleToFitDetails::IsAxisFitted(const int32 Axis) const

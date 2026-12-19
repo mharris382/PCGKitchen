@@ -73,6 +73,14 @@ namespace PCGUtilsDataDomain
 	PCGKITCHENCORE_API void InheritDataAttributes(const UPCGData* Source, UPCGData* Output, TConstArrayView<FName> Excluded = {});
 
 	/**
+	 * Makes on Output the changes that lead from Base's @Data to Changed's: every attribute Changed has with another
+	 * value or type than Base is written, every attribute only Base has is removed. An attribute that is the same on both
+	 * is left as Output has it, and written only where Output lacks it, so a value something wrote on Output since is
+	 * kept. Base may be null: then everything Changed has is written.
+	 */
+	PCGKITCHENCORE_API void ApplyDataAttributeChanges(const UPCGData* Base, const UPCGData* Changed, UPCGData* Output);
+
+	/**
 	 * Copies the values of one element (a point, an attribute set entry) onto OutDomain: every attribute of
 	 * Source's domain DomainName (NAME_None for its default domain) at element ElementIndex. Returns how many
 	 * attributes were copied.

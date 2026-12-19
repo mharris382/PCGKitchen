@@ -61,6 +61,73 @@ namespace PCGUtilsDataDomain
 		}
 	}
 
+	void ApplyDataAttributeChanges(const UPCGData* Base, const UPCGData* Changed, UPCGData* Output)
+	{
+		auto GetDomain = [](const UPCGData* Data) -> const FPCGMetadataDomain*
+		{
+			const UPCGMetadata* Metadata = Data ? Data->ConstMetadata() : nullptr;
+			return Metadata ? Metadata->GetConstMetadataDomain(PCGMetadataDomainID::Data) : nullptr;
+		};
+		const FPCGMetadataDomain* BaseDomain = GetDomain(Base);
+		const FPCGMetadataDomain* ChangedDomain = GetDomain(Changed);
+		const bool bBaseHasAny = BaseDomain && BaseDomain->GetAttributeCount() > 0;
+		const bool bChangedHasAny = ChangedDomain && ChangedDomain->GetAttributeCount() > 0;
+		if (!bBaseHasAny && !bChangedHasAny)
+		{
+			return;
+		}
+		FPCGMetadataDomain* OutputDomain = GetMutableDataDomain(Output);
+		if (!OutputDomain)
+		{
+			return;
+		}
+
+		TArray<FName> Names;
+		TArray<EPCGMetadataTypes> Types;
+		if (bBaseHasAny)
+		{
+			BaseDomain->GetAttributes(Names, Types);
+			for (const FName& Name : Names)
+			{
+				if (!(bChangedHasAny && ChangedDomain->HasAttribute(Name)) && OutputDomain->HasAttribute(Name))
+				{
+					OutputDomain->DeleteAttribute(Name);
+				}
+			}
+		}
+		if (!bChangedHasAny)
+		{
+			return;
+		}
+
+		auto GetKey = [](const FPCGMetadataDomain& Domain)
+		{
+			return Domain.GetItemCountForChild() > 0 ? PCGFirstEntryKey : PCGInvalidEntryKey;
+		};
+		TArray<FName> Unchanged;
+		ChangedDomain->GetAttributes(Names, Types);
+		for (const FName& Name : Names)
+		{
+			const FPCGMetadataAttributeBase* ChangedAttribute = ChangedDomain->GetConstAttribute(Name);
+			const FPCGMetadataAttributeBase* BaseAttribute = bBaseHasAny ? BaseDomain->GetConstAttribute(Name) : nullptr;
+			if (!ChangedAttribute || !BaseAttribute || ChangedAttribute->GetTypeId() != BaseAttribute->GetTypeId() || !OutputDomain->HasAttribute(Name))
+			{
+				continue;
+			}
+			PCGMetadataAttribute::CallbackWithRightType(ChangedAttribute->GetTypeId(), [&](auto Dummy)
+			{
+				using T = decltype(Dummy);
+				const T ChangedValue = static_cast<const FPCGMetadataAttribute<T>*>(ChangedAttribute)->GetValueFromItemKey(GetKey(*ChangedDomain));
+				const T BaseValue = static_cast<const FPCGMetadataAttribute<T>*>(BaseAttribute)->GetValueFromItemKey(GetKey(*BaseDomain));
+				if (PCG::Private::MetadataTraits<T>::Equal(ChangedValue, BaseValue))
+				{
+					Unchanged.Add(Name);
+				}
+			});
+		}
+		CopyDataAttributes(Changed, *OutputDomain, Unchanged);
+	}
+
 	int32 CopyElementAttributes(const UPCGData* Source, FName DomainName, int32 ElementIndex, FPCGMetadataDomain& OutDomain)
 	{
 		const UPCGMetadata* SourceMetadata = Source ? Source->ConstMetadata() : nullptr;

@@ -76,11 +76,7 @@ public:
 
 	virtual TSharedPtr<const FPCGUtilsDynMeshProcessOperation> CreateProcessOperation(FPCGContext* InContext) const override;
 
-	/** A Builder has no @Data until realized, so only constant settings run deferred. */
-	virtual bool SupportsDeferredBuilderProcessing() const override
-	{
-		return Translation.IsConstant() && Rotation.IsConstant() && Scale.IsConstant();
-	}
+	virtual bool SupportsDeferredBuilderProcessing() const override { return true; }
 
 protected:
 	virtual FPCGElementPtr CreateElement() const override;

@@ -59,7 +59,8 @@ namespace
 		{
 		}
 
-		virtual bool Build(
+	protected:
+		virtual bool BuildInternal(
 			const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const override
 		{
 			FPCGContext* EvaluationContext = BuildContext.Context ? BuildContext.Context : Context;

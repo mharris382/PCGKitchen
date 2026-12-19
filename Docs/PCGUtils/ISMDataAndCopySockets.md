@@ -29,7 +29,15 @@ point at its world transform, seeded from its position. Components with no insta
 | Mesh Attribute Name | on, `Mesh` | Soft Object Path to the component's static mesh. Per point by default. |
 | Material Attribute Name | off, `@Data.Material` | Soft Object Path to the material the component renders in Material Slot (override, else the mesh's). Once per data set by default. |
 | Material Slot | 0 | Slot read for the material. Out of range writes an empty path and warns. |
+| Instances Must Overlap Bounds | off | Keep only the instances that overlap the bounds (below). |
 | Bounds From Mesh | on | Each point gets the mesh's local bounding box; off keeps unit bounds. |
+
+**Overlap.** Must Overlap Self and the Bounding Shape pin choose *actors*: every component and instance on an actor
+that overlaps is read, so one actor holding a level-wide ISM returns all of it. **Instances Must Overlap Bounds** tests
+each instance's mesh bounds (rotated with the instance) against the Bounding Shape's bounds, or the PCG component's
+bounds when that pin is empty. A component with no instance left gives no data. It works with or without the actor
+filter; keep the actor filter on too, since it skips whole actors. On a partitioned graph an instance that crosses a
+cell border overlaps both cells, so both read it.
 
 PCGUtils also has the older **Get Static Mesh Data**, whose Instanced mode reads the same instances into legacy
 point data, writes its attributes per point only, and has the extra visibility and collision filters.

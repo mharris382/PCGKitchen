@@ -105,7 +105,7 @@ public:
 
 	virtual bool GetRequiredSelectionDomain(UE::Geometry::EGeometryElementType& OutElementType) const override;
 	virtual TSharedPtr<const FPCGUtilsDynMeshProcessOperation> CreateProcessOperation(FPCGContext*) const override;
-	/** Groups are matched to meshes by their @Data identity, which a Builder does not have until it is realized. */
+	/** Groups are matched to meshes by their @Data identity, which a Builder made from a shape does not have. */
 	virtual bool SupportsDeferredBuilderProcessing() const override { return Mode == EPCGDynMeshMergeMode::ByDistance; }
 	virtual bool HasDynamicPins() const override { return true; }
 

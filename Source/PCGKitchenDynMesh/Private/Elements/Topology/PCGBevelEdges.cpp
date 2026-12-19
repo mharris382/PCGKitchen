@@ -109,24 +109,7 @@ FText UPCGBevelEdgesSettings::GetDefaultNodeTitle() const
 
 FText UPCGBevelEdgesSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("Tooltip", "Bevels a DynMesh edge selection, or every edge when a bare mesh is supplied (every creased edge while Filter By Face Angle is on).Clamp Overlap reduces excessive distances at individual endpoints in Per Vertex mode by default, keeping full width elsewhere; Minimum Bevel Distance controls when unusable incident edges are omitted and the remaining selection rebuilt. Selection Island and Whole Mesh offer uniform amounts. Filter By Face Angle (on by default) removes edges that fail an adjacent-face normal comparison, so flat triangulation edges are left alone; the default threshold keeps unsigned face-normal differences of at least 45 degrees. Filter By Edge Length optionally removes runs of edges shorter than a factor of the bevel distance before Clamp Overlap, so they cannot shrink the bevel elsewhere. Distance and angle thresholds can be constants or per-mesh @Data values. Newly created bevel faces become the result selection. Can assign a named result PolyGroup and emit a reusable Selector on Result. Builder inputs require constant distance, enabled minimum distance, length factor and angle thresholds. Point Fillet and Edge Fillet outputs separate the corner patches from the edge strips.");
-}
-
-EPCGChangeType UPCGBevelEdgesSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGBevelEdgesSettings, BevelDistance) ||
-		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGBevelEdgesSettings, MinimumBevelDistance) ||
-		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGBevelEdgesSettings, bClampOverlap) ||
-		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGBevelEdgesSettings, bFilterByFaceAngle) ||
-		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGBevelEdgesSettings, bFilterByEdgeLength) ||
-		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGBevelEdgesSettings, MinimumEdgeLengthFactor) ||
-		PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGBevelEdgesSettings, FaceAngleComparison))
-	{
-		// Switching Bevel Distance between Constant and @Data decides whether the main pin accepts Builders.
-		ChangeType |= EPCGChangeType::Structural;
-	}
-	return ChangeType;
+	return LOCTEXT("Tooltip", "Bevels a DynMesh edge selection, or every edge when a bare mesh is supplied (every creased edge while Filter By Face Angle is on).Clamp Overlap reduces excessive distances at individual endpoints in Per Vertex mode by default, keeping full width elsewhere; Minimum Bevel Distance controls when unusable incident edges are omitted and the remaining selection rebuilt. Selection Island and Whole Mesh offer uniform amounts. Filter By Face Angle (on by default) removes edges that fail an adjacent-face normal comparison, so flat triangulation edges are left alone; the default threshold keeps unsigned face-normal differences of at least 45 degrees. Filter By Edge Length optionally removes runs of edges shorter than a factor of the bevel distance before Clamp Overlap, so they cannot shrink the bevel elsewhere. Distance and angle thresholds can be constants or per-mesh @Data values. Newly created bevel faces become the result selection. Can assign a named result PolyGroup and emit a reusable Selector on Result. Point Fillet and Edge Fillet outputs separate the corner patches from the edge strips.");
 }
 #endif
 

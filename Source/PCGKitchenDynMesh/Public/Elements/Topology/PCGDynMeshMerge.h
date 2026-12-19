@@ -44,6 +44,12 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<const UPCGUtilsDynMeshBuilderFactoryData>> Sources;
 
+	/** The first Builder, as merged DynMeshes keep the first input's attributes. */
+	virtual const UPCGUtilsDynMeshBuilderFactoryData* GetDataDomainSource() const override
+	{
+		return Sources.IsEmpty() ? nullptr : Sources[0].Get();
+	}
+
 protected:
 	virtual TSharedPtr<FPCGUtilsDynMeshBuilderOperation> CreateOperationInternal() const override;
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;

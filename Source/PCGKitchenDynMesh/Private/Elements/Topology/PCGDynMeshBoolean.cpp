@@ -9,6 +9,8 @@
 #include "Factories/PCGUtilsDynMeshRoutedSelectionFactory.h"
 #include "PCGUtilsCustomVersion.h"
 #include "DynamicMesh/DynamicMesh3.h"
+#include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "DynamicMesh/PCGUtilsDynMeshAttributeHelpers.h"
 #include "DynamicMesh/MeshTransforms.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshBoundaryLoops.h"
@@ -41,6 +43,12 @@ namespace
 		case EGeometryScriptBooleanOperation::NewPolyGroupOutside: return FMeshBoolean::EBooleanOp::NewGroupOutside;
 		default:                                                   return FMeshBoolean::EBooleanOp::Union;
 		}
+	}
+
+	bool BooleanHasColors(const FDynamicMesh3* Mesh)
+	{
+		return Mesh && Mesh->HasAttributes() && Mesh->Attributes()->HasPrimaryColors() &&
+			Mesh->Attributes()->PrimaryColors()->ElementCount() > 0;
 	}
 
 	/**
@@ -428,15 +436,30 @@ namespace
 				(BooleanOperation == EGeometryScriptBooleanOperation::Union || BooleanOperation == EGeometryScriptBooleanOperation::Subtract);
 			const int GroupOperand = OperandPolygroup;
 
+			// The engine boolean appends the operand to the primary and copies vertex colors only when both have them. When
+			// one has none it gets white, so the other's colors survive. An operation that keeps no operand faces needs none.
+			const bool bMixesFaces = !FMeshBoolean::OperatesOnSingleMesh(ToBooleanOp(BooleanOperation));
+			const bool bPrimaryHasColors = BooleanHasColors(Target->GetMeshPtr());
+			const bool bOperandHasColors = BooleanHasColors(SourceOperand->GetMeshPtr());
+			const bool bWhitenOperand = bMixesFaces && bPrimaryHasColors && !bOperandHasColors;
+			if (bMixesFaces && bOperandHasColors && !bPrimaryHasColors)
+			{
+				Target->EditMesh([](UE::Geometry::FDynamicMesh3& Mesh) { PCGUtilsDynMeshAttributeHelpers::EnsurePrimaryColorOverlay(Mesh); });
+			}
+
 			// The Geometry Script boolean API only reads its tool, despite taking a non-const pointer.
 			UDynamicMesh* Operand = const_cast<UDynamicMesh*>(SourceOperand);
-			if (bGroupOperand || bSelfUnionOperand)
+			if (bGroupOperand || bSelfUnionOperand || bWhitenOperand)
 			{
 				Operand = PCGUtilsAsyncObjects::NewObject<UDynamicMesh>(Invocation.Context);
 				Operand->SetMesh(UE::Geometry::FDynamicMesh3(*SourceOperand->GetMeshPtr()));
 				if (bSelfUnionOperand)
 				{
 					UGeometryScriptLibrary_MeshBooleanFunctions::ApplyMeshSelfUnion(Operand, SelfUnionOptions);
+				}
+				if (bWhitenOperand)
+				{
+					Operand->EditMesh([](UE::Geometry::FDynamicMesh3& Mesh) { PCGUtilsDynMeshAttributeHelpers::EnsurePrimaryColorOverlay(Mesh); });
 				}
 				if (bGroupOperand)
 				{
@@ -610,7 +633,7 @@ FText UPCGDynMeshBooleanSettings::GetDefaultNodeTitle() const
 
 FText UPCGDynMeshBooleanSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("Tooltip", "Boolean operation on whole DynMeshes or deferred Builders. One result per InA mesh: each InA is combined with every InB in input order (Subtract: A - B1 - B2; Intersection: what is inside A and every B), except Union with several InA, where Union Matching adds each InB to one InA (First Overlapping by bounds, or By Index). With Builders, InB is first fitted to InA's bounds by its own fitting settings. InA passes through unchanged when no InB applies to it. Partial input selections are unsupported. Output Selectors adds one pin carrying tagged selectors for downstream beveling, painting, and Selection Logic: Overlapping is the intersection rim itself, Effected is the geometry the operation added (operand faces, cavity walls, hole fills) plus the rim. Edges and vertices the Boolean only inserted to re-triangulate cut faces are in neither unless Include Split Faces is on. The selectors read a PolyGroup layer the Boolean writes on its result, so they work in Builder chains and after a Transform; Remesh loses it. Union and Subtract can place operand faces in a fresh PolyGroup. Separate Operand Contributions splits the result into Out A and Out B by triangle provenance and also requires concrete meshes. Both meshes must already share the same coordinate space.");
+	return LOCTEXT("Tooltip", "Boolean operation on whole DynMeshes or deferred Builders. One result per InA mesh: each InA is combined with every InB in input order (Subtract: A - B1 - B2; Intersection: what is inside A and every B), except Union with several InA, where Union Matching adds each InB to one InA (First Overlapping by bounds, or By Index). With Builders, InB is first fitted to InA's bounds by its own fitting settings. InA passes through unchanged when no InB applies to it. Partial input selections are unsupported. When only one mesh has vertex colors, the other's faces get white (1, 1, 1, 1). Output Selectors adds one pin carrying tagged selectors for downstream beveling, painting, and Selection Logic: Overlapping is the intersection rim itself, Effected is the geometry the operation added (operand faces, cavity walls, hole fills) plus the rim. Edges and vertices the Boolean only inserted to re-triangulate cut faces are in neither unless Include Split Faces is on. The selectors read a PolyGroup layer the Boolean writes on its result, so they work in Builder chains and after a Transform; Remesh loses it. Union and Subtract can place operand faces in a fresh PolyGroup. Separate Operand Contributions splits the result into Out A and Out B by triangle provenance and also requires concrete meshes. Both meshes must already share the same coordinate space.");
 }
 #endif
 

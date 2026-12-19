@@ -711,6 +711,8 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 		UE::Geometry::FDynamicMesh3 Mesh;
 		PCGUtilsDynMeshPathSweep::FSweepResult Result;
 		TArray<UMaterialInterface*> Materials;
+		/** The first segment's Builder result, for its @Data. Null without a Builder. */
+		const UPCGDynamicMeshData* BuiltSource = nullptr;
 		bool bBuilt = false;
 		if (bProfileMode)
 		{
@@ -766,6 +768,7 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 					Sources[Segment] = BuildResult.MeshData->GetDynamicMesh()->GetMeshPtr();
 					if (Segment == 0)
 					{
+						BuiltSource = BuildResult.MeshData;
 						for (UMaterialInterface* Material : BuildResult.MeshData->GetMaterials())
 						{
 							Materials.Add(Material);
@@ -857,6 +860,12 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 		{
 			if (Settings->bCopyDataAttributes)
 			{
+				// The Builder's first, so the path's value wins where both have one. The sweep is a new mesh, never the
+				// Builder's source mesh, so that mesh's identity does not come along.
+				const FPCGUtilsDynMeshIdentityNames IdentityNames;
+				PCGUtilsDataDomain::CopyDataAttributes(BuiltSource, *OutputDomain, TArray<FName>{
+					Settings->Identity.MeshIDAttributeName, Settings->Identity.OperationCountAttributeName,
+					IdentityNames.MeshIDAttributeName, IdentityNames.OperationCountAttributeName});
 				PCGUtilsDataDomain::CopyDataAttributes(Input.Data, *OutputDomain, ExcludedAttributes);
 			}
 		}

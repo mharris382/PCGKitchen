@@ -209,42 +209,7 @@ FText UPCGDynMeshPlanarBooleanSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("Tooltip", "Booleans surface meshes in 2D, without making solids first. Planar: union, intersection, difference or exclusive of two open surfaces seen along a plane's normal (best fit of A, the XY plane, or an explicit plane). The surfaces need not be flat: each output vertex keeps the height of its own surface, so a ramp with flat ends joins flat greens directly; Require Flat brings back the on-plane check. Projected: cuts A along B's outline seen along a direction, removing or keeping the part inside; the cut follows A's surface. Stitch adds B's top surface (walls or a skirt along its outline are left out) and welds it into the hole as one watertight mesh, filling gaps above Seam Tolerance with vertical walls; seam vertices moved to meet the other input get one short warning per seam run. Only triangles crossing the other mesh's outline are rebuilt; the rest are kept exactly. The output is InA, mutated: its metadata, tags and material slots are kept, and rebuilt triangles inherit material, PolyGroups and vertex attributes from the triangle they lie in. Whole-mesh node: no Selection or Selector. Both meshes must share one coordinate space.");
 }
-
-EPCGChangeType UPCGDynMeshPlanarBooleanSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
-	static const TSet<FName> BuilderGates = {
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, Space),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, PlaneSource),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, PlaneOrigin),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, PlaneNormal),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, bRequireFlat),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, PlaneTolerance),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, ProjectionDirection),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, TrimMode),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, bStitch),
-		GET_MEMBER_NAME_CHECKED(UPCGDynMeshPlanarBooleanSettings, SeamTolerance) };
-	if (BuilderGates.Contains(PropertyChangedEvent.GetMemberPropertyName()))
-	{
-		// Whether a shorthand reads @Data decides whether the pins accept Builders.
-		ChangeType |= EPCGChangeType::Structural;
-	}
-	return ChangeType;
-}
 #endif
-
-bool UPCGDynMeshPlanarBooleanSettings::SupportsDeferredBuilderProcessing() const
-{
-	if (Space == EPCGDynMeshPlanarBooleanSpace::Coplanar)
-	{
-		if (bRequireFlat && !PlaneTolerance.IsConstant()) { return false; }
-		if (PlaneSource == EPCGDynMeshPlanarBooleanPlane::Explicit && (!PlaneOrigin.IsConstant() || !PlaneNormal.IsConstant())) { return false; }
-		return true;
-	}
-	if (!ProjectionDirection.IsConstant()) { return false; }
-	if (TrimMode == EPCGDynMeshPlanarBooleanTrim::RemoveInside && bStitch && !SeamTolerance.IsConstant()) { return false; }
-	return true;
-}
 
 FString UPCGDynMeshPlanarBooleanSettings::GetAdditionalTitleInformation() const
 {

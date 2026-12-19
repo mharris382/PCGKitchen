@@ -96,7 +96,6 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return PCGUtilsDynMeshNodeColor::Title; }
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 
 	// One class, two palette entries: the whole surface, and only the original surface of fractured pieces.
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
@@ -115,8 +114,8 @@ public:
 	 * On a GC, @Data mode reads each piece's own value: the bone's attribute, or else the collection's @Data.
 	 * @Data mode reads one value per input from the input's @Data domain: a number (Integer32, Integer64, Float or
 	 * Double; default attribute 'OffsetAmount'). The attribute is required on every input: an input without it, or
-	 * with a non-numeric value, fails with an error and is skipped; the constant is never a fallback. Builder inputs
-	 * are refused in @Data mode, because a Builder has no @Data until it is realized.
+	 * with a non-numeric value, fails with an error and is skipped; the constant is never a fallback. A Builder's
+	 * @Data is read the same way.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FPCGUtilsInputShorthandDouble Amount;
@@ -226,8 +225,8 @@ public:
 
 	virtual TSharedPtr<const FPCGUtilsDynMeshProcessOperation> CreateProcessOperation(FPCGContext* InContext) const override;
 
-	/** Only vertices move, so a Builder's active selection survives; a Builder has no @Data, so only with constants. */
-	virtual bool SupportsDeferredBuilderProcessing() const override { return Amount.IsConstant() && AmountScale.IsConstant(); }
+	/** Only vertices move, so a Builder's active selection survives. */
+	virtual bool SupportsDeferredBuilderProcessing() const override { return true; }
 
 protected:
 	virtual FPCGElementPtr CreateElement() const override;

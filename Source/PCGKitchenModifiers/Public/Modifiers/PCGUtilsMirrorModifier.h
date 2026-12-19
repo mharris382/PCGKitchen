@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Details/PCGUtilsInputShorthands.h"
 #include "Modifiers/PCGUtilsComponentModifier.h"
 #include "PCGUtilsMirrorModifier.generated.h"
 
@@ -43,8 +44,11 @@ enum class EPCGUtilsMirrorClipSide : uint8
  * Distance of the plane is joined to its mirror twin, and when both ends join the result is a closed path even
  * though the component's own path is open. A closed path with Fuse on gives the union of the two shapes.
  *
+ * Parameters: Modifier | Mirror has an override pin for every setting that applies to a node; in a stack, a setting
+ * switched to @Data is read from each input's @Data domain.
+ *
  * This is the stackable form, for a component's modifier stack and the Modifier nodes; DynMesh | Mirror is the same
- * operation for meshes in a graph, with override pins and bounds-relative planes. Both cut and mirror a mesh through
+ * operation for meshes in a graph, with bounds-relative planes. Both cut and mirror a mesh through
  * PCGUtilsDynMeshMirrorOp, and the plane maths here is that file's too.
  */
 UCLASS(BlueprintType, meta=(DisplayName="Mirror"))
@@ -54,14 +58,14 @@ class PCGKITCHENMODIFIERS_API UPCGUtilsMirrorModifier : public UPCGUtilsComponen
 
 public:
 	/** Mirror across the plane whose normal is the mirror plane's X axis. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(DisplayName="X"))
-	bool bMirrorX = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable, DisplayName="X"))
+	FPCGUtilsInputShorthandBoolean bMirrorX = FPCGUtilsInputShorthandBoolean(true, TEXT("MirrorX"));
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(DisplayName="Y"))
-	bool bMirrorY = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable, DisplayName="Y"))
+	FPCGUtilsInputShorthandBoolean bMirrorY = FPCGUtilsInputShorthandBoolean(false, TEXT("MirrorY"));
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(DisplayName="Z"))
-	bool bMirrorZ = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable, DisplayName="Z"))
+	FPCGUtilsInputShorthandBoolean bMirrorZ = FPCGUtilsInputShorthandBoolean(false, TEXT("MirrorZ"));
 
 	/**
 	 * The frame Mirror Plane is relative to (Blender's Mirror Object). Component mirrors across the component's own
@@ -69,63 +73,74 @@ public:
 	 * If the frame can't be found (no attach parent, no component with that name) the modifier warns and uses the
 	 * component.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_NotOverridable))
 	EPCGUtilsMirrorSpace MirrorSpace = EPCGUtilsMirrorSpace::Component;
 
 	/** Named Component only: the name of a scene component on the same actor (its variable name in a Blueprint). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(EditCondition="MirrorSpace == EPCGUtilsMirrorSpace::NamedComponent", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_NotOverridable, EditCondition="MirrorSpace == EPCGUtilsMirrorSpace::NamedComponent", EditConditionHides))
 	FName MirrorComponentName;
 
 	/** Where the mirror planes are, relative to Mirror Space. Identity mirrors across that frame's own planes. Its scale is ignored. The scene gizmo edits it. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror")
-	FTransform MirrorPlane = FTransform::Identity;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable))
+	FPCGUtilsInputShorthandTransform MirrorPlane = FPCGUtilsInputShorthandTransform(FTransform::Identity, TEXT("MirrorPlane"));
 
 	/**
 	 * Blender's Clip. Paths: points past a mirror plane are moved onto it, so a half shape doesn't have to be drawn
 	 * exactly on the plane; runs before Fuse, so clipped ends always join. Meshes: the mesh is cut at the plane before it
 	 * is mirrored. Clip Side chooses the side kept. Not used on markers.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable))
 	bool bClip = false;
 
 	/**
 	 * Clip: the side of each plane that is kept. Auto (the default) keeps the side the input mostly is on: the mean
 	 * distance of a path's points, the centre of a mesh's bounds. Positive and Negative name the side by the plane's axis.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(EditCondition="bClip", EditConditionHides))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable, EditCondition="bClip", EditConditionHides))
 	EPCGUtilsMirrorClipSide ClipSide = EPCGUtilsMirrorClipSide::Auto;
 
 	/**
 	 * Paths only. Open path: join each end within Merge Distance of the plane to its twin; both ends joined gives
 	 * a closed path. Closed path: the union of the original and its mirror. Off: two separate paths.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror")
-	bool bFuse = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable))
+	FPCGUtilsInputShorthandBoolean bFuse = FPCGUtilsInputShorthandBoolean(true, TEXT("Fuse"));
 
 	/** Markers: drop a mirrored point that lands within Merge Distance of its original (a point on the plane). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror")
-	bool bMerge = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable))
+	FPCGUtilsInputShorthandBoolean bMerge = FPCGUtilsInputShorthandBoolean(true, TEXT("Merge"));
 
-	/** How close to the plane a path end (or a marker) must be to be joined (or merged). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(ClampMin="0", Units="cm"))
-	double MergeDistance = 10.0;
+	/** How close to the plane, in cm, a path end (or a marker) must be to be joined (or merged). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Mirror", meta=(PCG_Overridable))
+	FPCGUtilsInputShorthandDoubleAbs MergeDistance = FPCGUtilsInputShorthandDoubleAbs(10.0, TEXT("MergeDistance"));
 
-	/** Spacing used to trace curved paths before a closed-path union, in cm. The union result is a linear path. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Mirror", meta=(ClampMin="0.01", Units="cm"))
-	double UnionTolerance = 0.5;
+	/** Spacing used to trace curved paths before a closed-path union, in cm; at least 0.01 is used. The union result is a linear path. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category="Mirror", meta=(PCG_Overridable))
+	FPCGUtilsInputShorthandDoubleAbs UnionTolerance = FPCGUtilsInputShorthandDoubleAbs(0.5, TEXT("UnionTolerance"));
+
+	/**
+	 * Point data only. Off: the original and each mirrored copy come out as their own point data, the original first, so each
+	 * can carry its own @Data values. On: they all come out in one point data. Modifiers saved before this setting existed
+	 * load with it on.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Output", meta=(PCG_Overridable))
+	bool bMergePointData = false;
 
 	/** Write which side of each plane a result is on. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Output", meta=(InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Output", meta=(PCG_Overridable, InlineEditConditionToggle))
 	bool bWriteMirrorSide = false;
 
 	/**
 	 * Optional. int32 attribute: bit 0 set when reflected across X, bit 1 across Y, bit 2 across Z; 0 = original.
-	 * Markers: per point. Paths: on @Data of each unfused path (a fused path mixes sides and gets none).
+	 * Points: on each output's @Data, or per point with Merge Point Data on. Paths: on @Data of each unfused path (a
+	 * fused path mixes sides and gets none).
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Output", meta=(EditCondition="bWriteMirrorSide"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Output", meta=(PCG_Overridable, EditCondition="bWriteMirrorSide"))
 	FName MirrorSideAttributeName = TEXT("MirrorSide");
 
 	//~ UPCGUtilsComponentModifier
+	virtual void PostLoad() override;
+	virtual bool IsSettingUsed(FName SettingName, EPCGUtilsModifierTarget Target) const override;
 	virtual EPCGUtilsModifierTarget GetSupportedTargets() const override { return EPCGUtilsModifierTarget::Marker | EPCGUtilsModifierTarget::Path | EPCGUtilsModifierTarget::Mesh; }
 	virtual void ModifyPoints(const FPCGUtilsModifierContext& Context, const UPCGBasePointData* In, TArray<UPCGBasePointData*>& Out) const override;
 	virtual void ModifyPath(const FPCGUtilsModifierContext& Context, const UPCGSplineData* In, TArray<UPCGSplineData*>& Out) const override;

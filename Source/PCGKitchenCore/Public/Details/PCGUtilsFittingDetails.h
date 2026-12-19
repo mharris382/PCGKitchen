@@ -136,7 +136,8 @@ namespace PCGUtilsFitting
 	PCGKITCHENCORE_API void ScaleToFitAxes(
 		EPCGUtilsFitMode Mode, EPCGUtilsScaleToFit UniformFit,
 		EPCGUtilsScaleToFit FitX, EPCGUtilsScaleToFit FitY, EPCGUtilsScaleToFit FitZ,
-		const FVector& TargetSize, const FVector& TargetScale, const FBox& InBounds, FVector& OutScale);
+		const FVector& TargetSize, const FVector& TargetScale, const FBox& InBounds, FVector& OutScale,
+		bool bIgnoreFlatAxes = false);
 
 	/**
 	 * Per-axis justification translation. FromValue/ToValue are normalized positions (0 = bounds min,
@@ -176,6 +177,13 @@ struct PCGKITCHENCORE_API FPCGUtilsScaleToFitDetails
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting",
 		meta = (PCG_Overridable, EditCondition = "ScaleToFitMode == EPCGUtilsFitMode::Individual", EditConditionHides))
 	EPCGUtilsScaleToFit ScaleToFitZ = EPCGUtilsScaleToFit::None;
+
+	/**
+	 * Set by nodes whose shape is always flat: an axis with no size is left out of the Min, Max and Average ratios,
+	 * where it otherwise counts as 1. Not shown, and off on every other node.
+	 */
+	UPROPERTY()
+	bool bIgnoreFlatAxes = false;
 
 	/** Resolves the fit scale factor for InBounds against a target of TargetSize*TargetScale. */
 	void Process(const FVector& TargetSize, const FVector& TargetScale, const FBox& InBounds, FVector& OutScale) const;

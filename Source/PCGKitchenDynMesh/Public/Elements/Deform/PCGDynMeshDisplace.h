@@ -339,7 +339,7 @@ public:
 	virtual TSharedPtr<const FPCGUtilsDynMeshProcessOperation> CreateProcessOperation(FPCGContext* InContext) const override;
 
 	/**
-	 * Random mode with a constant range and no Painter: the operation is pure mesh work, so a Builder can be
+	 * Random mode with no Painter: the operation is pure mesh work, so a Builder can be
 	 * decorated. Texture mode never: the Texture pin pairs textures with realized inputs by index, which a Builder chain
 	 * has no notion of.
 	 */
@@ -350,9 +350,6 @@ public:
 
 	/** Opts in to per-vertex Magnitude: the base adds the optional Painter pin, refuses Builders and resolves it. */
 	virtual const FPCGUtilsDynMeshVertexScaleModifier* GetVertexScaleModifier() const override { return &VertexScale; }
-
-	/** True when the Min/Max pair the current Direction Mode reads (Offset or Distance) comes from @Data. */
-	bool UsesDataRange() const;
 
 	/**
 	 * The Texture pin comes and goes with Source and Texture Source; the Painter pin with Source (required while Source is

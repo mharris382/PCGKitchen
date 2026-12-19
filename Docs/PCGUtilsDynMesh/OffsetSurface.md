@@ -10,7 +10,7 @@ Topology, UVs, vertex colors, materials and PolyGroups stay as they were; only v
 when `Recompute Normals` is on. The output is the input, mutated: `@Data` and every other metadata domain, tags and
 the target actor are kept.
 
-Input: DynMesh, DynMesh Selection, a Geometry Collection (see below) or (with constant settings) a DynMesh Builder, plus the optional `Selector`. With a
+Input: DynMesh, DynMesh Selection, a Geometry Collection (see below) or a DynMesh Builder, plus the optional `Selector`. With a
 selection, only the selected vertices move. Their direction still comes from every face around them, selected or
 not, so selecting the top of a box and growing it moves the top corners outward on all three axes. Use `Directions`
 to keep the top from widening.

@@ -56,7 +56,8 @@ class FRefitOperation final : public FPCGUtilsDynMeshBuilderOperation
 			Target = CreateChildOperation(*Data->Target);
 		return Source.IsValid() && (!Data->Target || Target.IsValid());
 	}
-	virtual bool Build(const FPCGUtilsDynMeshBuildContext &Input, FPCGUtilsDynMeshBuildResult &Output) const override
+  protected:
+	virtual bool BuildInternal(const FPCGUtilsDynMeshBuildContext &Input, FPCGUtilsDynMeshBuildResult &Output) const override
 	{
 		FPCGContext *Ctx = Input.Context ? Input.Context : Context;
 		// Built as authored there is nothing to fit to, so fitting settings change nothing.
@@ -441,6 +442,7 @@ void UPCGDynMeshRefitBuilderSettings::CreateFactoriesBase(FPCGContext *Context,
 	{
 		UPCGDynMeshRefitBuilderData *Result = PCGUtilsAsyncObjects::NewObject<UPCGDynMeshRefitBuilderData>(Context);
 		Result->Source = Sources[Index];
+		Result->InheritDataDomain();
 		Result->Target = Targets.IsEmpty() ? nullptr : Targets[Targets.Num() == 1 ? 0 : Index];
 		// Every value comes from the settings above; the saved whole fitting is only the source of the load-time copy.
 		Result->Fitting = Fitting;

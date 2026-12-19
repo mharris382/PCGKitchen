@@ -62,7 +62,7 @@ public:
 	FPCGUtilsInputShorthandInteger32Abs TextureResolution;
 
 	virtual TSharedPtr<const FPCGUtilsDynMeshProcessOperation> CreateProcessOperation(FPCGContext* InContext) const override;
-	virtual bool SupportsDeferredBuilderProcessing() const override { return TexelDensity.IsConstant() && TextureResolution.IsConstant(); }
+	virtual bool SupportsDeferredBuilderProcessing() const override { return true; }
 
 protected:
 	virtual FPCGElementPtr CreateElement() const override;

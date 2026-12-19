@@ -54,7 +54,8 @@ namespace
 			return ChildOperation.IsValid();
 		}
 
-		virtual bool Build(
+	protected:
+		virtual bool BuildInternal(
 			const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const override
 		{
 			FPCGContext* EvaluationContext = BuildContext.Context ? BuildContext.Context : Context;
@@ -180,6 +181,14 @@ namespace
 TSharedPtr<FPCGUtilsDynMeshBuilderOperation> UPCGUtilsDynMeshProcessBuilderFactoryData::CreateOperationInternal() const
 {
 	return MakeShared<FPCGUtilsDynMeshProcessBuilderDecoratorOperation>(this);
+}
+
+void UPCGUtilsDynMeshProcessBuilderFactoryData::CopyNativeMembersTo(UPCGUtilsDynMeshBuilderFactoryData& Copy) const
+{
+	UPCGUtilsDynMeshProcessBuilderFactoryData& Typed = *CastChecked<UPCGUtilsDynMeshProcessBuilderFactoryData>(&Copy);
+	Typed.Operation = Operation;
+	Typed.Policy = Policy;
+	Typed.SelectionHandoff = SelectionHandoff;
 }
 
 void UPCGUtilsDynMeshProcessBuilderFactoryData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const

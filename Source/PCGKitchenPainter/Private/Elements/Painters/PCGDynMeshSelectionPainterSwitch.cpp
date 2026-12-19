@@ -3,13 +3,16 @@
 #include "Elements/Painters/PCGDynMeshSelectionPainterSwitch.h"
 #include "Helpers/PCGUtilsParallelInputs.h"
 
+#include "Data/PCGDynamicMeshData.h"
 #include "Elements/Painters/PCGUtilsPainterConstantOperation.h"
+#include "Elements/Painters/PCGUtilsPainterShorthandHelpers.h"
 #include "Factories/PCGUtilsDynMeshFactories.h"
 #include "Factories/PCGUtilsDynMeshResultSelectionFactory.h"
 #include "Factories/PCGUtilsDynMeshSelectionFactory.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "PCGContext.h"
+#include "PCGNode.h"
 #include "PCGPin.h"
 #include "Selections/GeometrySelection.h"
 #include "Serialization/ArchiveCrc32.h"
@@ -44,24 +47,22 @@ namespace
 				return false;
 			}
 
-			SelectedBranch = MakeBranchOperation(
-				Factory->SelectedSource, Factory->SelectedConstant, Factory->SelectedPainter,
-				LOCTEXT("SelectedBranchName", "Selected"));
-			UnselectedBranch = MakeBranchOperation(
-				Factory->UnselectedSource, Factory->UnselectedConstant, Factory->UnselectedPainter,
-				LOCTEXT("UnselectedBranchName", "Unselected"));
-			if (!SelectedBranch || !UnselectedBranch)
-			{
-				return false;
-			}
-			return SelectedBranch->Initialize(InPainterContext) && UnselectedBranch->Initialize(InPainterContext);
+			// A branch with a Painter is that Painter. One without is its value, read in Prepare: that is the first point
+			// that sees the real target (see Painter | Constant).
+			SelectedBranch = Factory->SelectedPainter ? Factory->SelectedPainter->CreateOperation(Context) : nullptr;
+			UnselectedBranch = Factory->UnselectedPainter ? Factory->UnselectedPainter->CreateOperation(Context) : nullptr;
+			return (Factory->SelectedPainter ? SelectedBranch && SelectedBranch->Initialize(InPainterContext) : true)
+				&& (Factory->UnselectedPainter ? UnselectedBranch && UnselectedBranch->Initialize(InPainterContext) : true);
 		}
 
 		virtual bool Prepare(const FPCGUtilsDynMeshPainterEvaluationContext& InPainterContext) override
 		{
 			using namespace UE::Geometry;
 
-			if (!SelectedBranch->Prepare(InPainterContext) || !UnselectedBranch->Prepare(InPainterContext))
+			if (!PrepareBranch(InPainterContext, Factory->SelectedPainter, Factory->SelectedValue,
+					LOCTEXT("SelectedValueLabel", "Painter selection: Selected Value"), SelectedBranch)
+				|| !PrepareBranch(InPainterContext, Factory->UnselectedPainter, Factory->UnselectedValue,
+					LOCTEXT("UnselectedValueLabel", "Painter selection: Unselected Value"), UnselectedBranch))
 			{
 				return false;
 			}
@@ -117,13 +118,14 @@ namespace
 
 		virtual bool UsesTriangles() const override
 		{
-			return bPerTriangle || SelectedBranch->UsesTriangles() || UnselectedBranch->UsesTriangles();
+			return bPerTriangle || (SelectedBranch && SelectedBranch->UsesTriangles()) || (UnselectedBranch && UnselectedBranch->UsesTriangles());
 		}
 
 		virtual EPCGUtilsDynMeshPainterValueType GetOutputType() const override
 		{
-			return (SelectedBranch->GetOutputType() == EPCGUtilsDynMeshPainterValueType::Color
-				|| UnselectedBranch->GetOutputType() == EPCGUtilsDynMeshPainterValueType::Color)
+			// A branch without an operation yet is a value, which is scalar.
+			return ((SelectedBranch && SelectedBranch->GetOutputType() == EPCGUtilsDynMeshPainterValueType::Color)
+				|| (UnselectedBranch && UnselectedBranch->GetOutputType() == EPCGUtilsDynMeshPainterValueType::Color))
 				? EPCGUtilsDynMeshPainterValueType::Color
 				: EPCGUtilsDynMeshPainterValueType::Scalar;
 		}
@@ -165,22 +167,29 @@ namespace
 			return true;
 		}
 
-		TSharedPtr<FPCGUtilsDynMeshPainterOperation> MakeBranchOperation(
-			EPCGUtilsPainterBranchSource Source, float Constant,
-			const UPCGUtilsDynMeshPainterFactoryData* BranchPainter, const FText& BranchName)
+		/** Prepares the branch's Painter, or makes the operation of its value for this target. */
+		bool PrepareBranch(const FPCGUtilsDynMeshPainterEvaluationContext& InPainterContext, const UPCGUtilsDynMeshPainterFactoryData* Painter,
+			const FPCGUtilsInputShorthandFloat& Value, const FText& ValueLabel, TSharedPtr<FPCGUtilsDynMeshPainterOperation>& Branch) const
 		{
-			if (Source == EPCGUtilsPainterBranchSource::Constant)
+			if (Painter)
 			{
-				return MakeShared<FPCGUtilsPainterConstantOperation>(Constant);
+				return Branch && Branch->Prepare(InPainterContext);
 			}
-			if (!BranchPainter)
+			float Scalar = 0.0f;
+			FText Error;
+			if (!Value.TryReadDataValue(InPainterContext.MeshData, Scalar, Error, ValueLabel, InPainterContext.DataSetIndex))
 			{
-				PCGLog::LogErrorOnGraph(FText::Format(
-					LOCTEXT("MissingBranchPainter", "Selection Painter Switch: the {0} branch is set to Painter but no Painter is connected."),
-					BranchName), Context);
-				return nullptr;
+				PCGLog::LogErrorOnGraph(Error, Context);
+				return false;
 			}
-			return BranchPainter->CreateOperation(Context);
+			if (!FMath::IsFinite(Scalar))
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NonFiniteValue", "{0} (input {1}) is not a finite number."),
+					ValueLabel, FText::AsNumber(InPainterContext.DataSetIndex)), Context);
+				return false;
+			}
+			Branch = MakeShared<FPCGUtilsPainterConstantOperation>(Scalar);
+			return Branch->Initialize(InPainterContext) && Branch->Prepare(InPainterContext);
 		}
 
 		TObjectPtr<const UPCGDynMeshSelectionPainterSwitchFactoryData> Factory;
@@ -206,15 +215,12 @@ void UPCGDynMeshSelectionPainterSwitchFactoryData::AddToCrc(FArchiveCrc32& Ar, b
 		return;
 	}
 	uint32 SelectorCrc = Selector ? Selector->GetOrComputeCrc(true).GetValue() : 0;
-	uint8 SelSource = static_cast<uint8>(SelectedSource);
-	uint8 UnselSource = static_cast<uint8>(UnselectedSource);
-	float SelConst = SelectedConstant;
-	float UnselConst = UnselectedConstant;
 	uint32 SelPainterCrc = SelectedPainter ? SelectedPainter->GetOrComputeCrc(true).GetValue() : 0;
 	uint32 UnselPainterCrc = UnselectedPainter ? UnselectedPainter->GetOrComputeCrc(true).GetValue() : 0;
 	uint8 ElementValue = static_cast<uint8>(Element);
-	Ar << ElementValue;
-	Ar << SelectorCrc << SelSource << UnselSource << SelConst << UnselConst << SelPainterCrc << UnselPainterCrc;
+	Ar << ElementValue << SelectorCrc << SelPainterCrc << UnselPainterCrc;
+	PCGUtilsPainterShorthands::AddToCrc(Ar, SelectedValue, SelectedValue.Constant);
+	PCGUtilsPainterShorthands::AddToCrc(Ar, UnselectedValue, UnselectedValue.Constant);
 }
 
 // --- Shared provider base --------------------------------------------------------------------------------
@@ -282,27 +288,21 @@ UPCGUtilsDynMeshFactoryData* UPCGDynMeshSelectionPainterSwitchProviderSettingsBa
 	Factory->Element = PaintPer;
 	Factory->SelectedPainter = SelectedPainter;
 	Factory->UnselectedPainter = UnselectedPainter;
-	ConfigureBranches(*Factory);
-
-	if (Factory->SelectedSource == EPCGUtilsPainterBranchSource::Painter && !Factory->SelectedPainter)
-	{
-		PCGLog::LogErrorOnGraph(
-			LOCTEXT("SelectedNeedsPainter", "Selection Painter Switch: the Selected branch is set to Painter but no Painter is connected to 'Selected Painter'."),
-			InContext);
-		return nullptr;
-	}
-	if (Factory->UnselectedSource == EPCGUtilsPainterBranchSource::Painter && !Factory->UnselectedPainter)
-	{
-		PCGLog::LogErrorOnGraph(
-			LOCTEXT("UnselectedNeedsPainter", "Selection Painter Switch: the Unselected branch is set to Painter but no Painter is connected to 'Unselected Painter'."),
-			InContext);
-		return nullptr;
-	}
-
+	Factory->SelectedValue = SelectedValue;
+	Factory->UnselectedValue = UnselectedValue;
 	return Super::CreateFactory(InContext, Factory);
 }
 
-// --- Selection to Painter (constant mask) --------------------------------------------------------------
+#if WITH_EDITOR
+TArray<FPCGSettingsOverridableParam> UPCGDynMeshSelectionPainterSwitchProviderSettingsBase::GatherOverridableParams() const
+{
+	TArray<FPCGSettingsOverridableParam> Params = Super::GatherOverridableParams();
+	PCGUtilsInputShorthands::ApplyOverrideLabels(Params);
+	return Params;
+}
+#endif
+
+// --- Selection to Painter (mask of two values) --------------------------------------------------------------
 
 #if WITH_EDITOR
 FText UPCGDynMeshSelectionToPainterProviderSettings::GetDefaultNodeTitle() const
@@ -313,18 +313,9 @@ FText UPCGDynMeshSelectionToPainterProviderSettings::GetDefaultNodeTitle() const
 FText UPCGDynMeshSelectionToPainterProviderSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("SelToPainterTooltip",
-		"Converts a DynMesh selection into a scalar mask Painter: what the Selector selects returns Selected Value (default 1), the rest returns Unselected Value (default 0). Selected triangles are painted with a hard border; set Paint Per to Vertices for a border that fades. This is Selection Painter Switch with both branches fixed to constants.");
+		"Converts a DynMesh selection into a scalar mask Painter: what the Selector selects returns Selected Value (default 1), the rest returns Unselected Value (default 0). Each value is a constant or is read from each mesh's @Data. Selected triangles are painted with a hard border; set Paint Per to Vertices for a border that fades. To give a branch a Painter instead of a value, use Painter | Selection Switch.");
 }
 #endif
-
-void UPCGDynMeshSelectionToPainterProviderSettings::ConfigureBranches(
-	UPCGDynMeshSelectionPainterSwitchFactoryData& Factory) const
-{
-	Factory.SelectedSource = EPCGUtilsPainterBranchSource::Constant;
-	Factory.SelectedConstant = SelectedValue;
-	Factory.UnselectedSource = EPCGUtilsPainterBranchSource::Constant;
-	Factory.UnselectedConstant = UnselectedValue;
-}
 
 // --- Selection Painter Switch (full multiplexer) -----------------------------------------------------
 
@@ -337,18 +328,24 @@ FText UPCGDynMeshSelectionPainterSwitchProviderSettings::GetDefaultNodeTitle() c
 FText UPCGDynMeshSelectionPainterSwitchProviderSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("SwitchTooltip",
-		"Binary Painter multiplexer driven by a DynMesh Selector. Selected triangles take the Selected branch and the rest the Unselected branch, with a hard border (set Paint Per to Vertices for one that fades); each branch is an independent constant or Painter. Only the chosen branch is evaluated. The Selector classifies the whole canonical mesh and is independent of the outer paint Write Selection.");
+		"Binary Painter multiplexer driven by a DynMesh Selector. Selected triangles take the Selected branch and the rest the Unselected branch, with a hard border (set Paint Per to Vertices for one that fades); each branch is the Painter wired to its pin, or Selected Value / Unselected Value (a constant, or read from each mesh's @Data) while nothing is wired. Only the chosen branch is evaluated. The Selector classifies the whole canonical mesh and is independent of the outer paint Write Selection.");
+}
+
+bool UPCGDynMeshSelectionPainterSwitchProviderSettings::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty))
+	{
+		return false;
+	}
+	const FName Name = InProperty ? InProperty->GetFName() : NAME_None;
+	const FName Pin = Name == GET_MEMBER_NAME_CHECKED(UPCGDynMeshSelectionPainterSwitchProviderSettings, SelectedValue) ? SelectedPainterPin
+		: Name == GET_MEMBER_NAME_CHECKED(UPCGDynMeshSelectionPainterSwitchProviderSettings, UnselectedValue) ? UnselectedPainterPin
+		: FName(NAME_None);
+	const UPCGNode* Node = Pin.IsNone() ? nullptr : Cast<UPCGNode>(GetOuter());
+	const UPCGPin* BranchPin = Node ? Node->GetInputPin(Pin) : nullptr;
+	return !BranchPin || BranchPin->EdgeCount() == 0;
 }
 #endif
-
-void UPCGDynMeshSelectionPainterSwitchProviderSettings::ConfigureBranches(
-	UPCGDynMeshSelectionPainterSwitchFactoryData& Factory) const
-{
-	Factory.SelectedSource = SelectedSource;
-	Factory.SelectedConstant = SelectedValue;
-	Factory.UnselectedSource = UnselectedSource;
-	Factory.UnselectedConstant = UnselectedValue;
-}
 
 bool UPCGDynMeshSelectionPainterSwitchFactoryData::CanEvaluateDeferred(FText& OutReason) const
 {

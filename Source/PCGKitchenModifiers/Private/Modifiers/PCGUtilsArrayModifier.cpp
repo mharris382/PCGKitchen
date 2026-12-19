@@ -8,6 +8,7 @@
 #include "Elements/PCGUtilsDynMeshSpaceHelpers.h"
 #include "Geometry/PCGUtilsDynMeshArrayOp.h"
 #include "Modifiers/PCGUtilsModifierStack.h"
+#include "PCGUtilsCustomVersion.h"
 
 #define LOCTEXT_NAMESPACE "PCGUtilsArrayModifier"
 
@@ -17,6 +18,64 @@ namespace PCGUtilsArrayModifier
 	{
 		return LocalToModifier.GetOrigin();
 	}
+}
+
+void UPCGUtilsArrayModifier::PostLoad()
+{
+	Super::PostLoad();
+	if (!HasAnyFlags(RF_ClassDefaultObject) && GetLinkerCustomVersion(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::ModifierSplitPointData)
+	{
+		bMergePointData = true;
+	}
+}
+
+bool UPCGUtilsArrayModifier::IsSettingUsed(FName SettingName, EPCGUtilsModifierTarget Target) const
+{
+	const bool bCircle = Mode == EPCGUtilsArrayMode::Circle;
+	const bool bFitLength = !bCircle && FitType == EPCGUtilsArrayFit::FitLength;
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, Count))
+	{
+		return !bFitLength;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, Length))
+	{
+		return bFitLength;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, RelativeOffset))
+	{
+		return !bCircle && bUseRelativeOffset;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, ConstantOffset))
+	{
+		return !bCircle && bUseConstantOffset;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, ObjectOffset))
+	{
+		return Mode == EPCGUtilsArrayMode::Transform;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, RotationStep) ||
+		SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, ScaleStep))
+	{
+		return !bCircle;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, CircleCenter) ||
+		SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, TotalAngle))
+	{
+		return bCircle;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, bAlignToRing))
+	{
+		return bCircle && Target == EPCGUtilsModifierTarget::Marker;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, MergeDistance))
+	{
+		return bMerge && Target != EPCGUtilsModifierTarget::Path;
+	}
+	if (SettingName == GET_MEMBER_NAME_CHECKED(UPCGUtilsArrayModifier, bMergeFirstAndLast))
+	{
+		return bMerge && Target == EPCGUtilsModifierTarget::Marker;
+	}
+	return true;
 }
 
 FVector UPCGUtilsArrayModifier::AxisVector(EPCGUtilsAxis Axis)
@@ -29,11 +88,11 @@ FVector UPCGUtilsArrayModifier::GetStepTranslation(const FVector& BoundsSize) co
 	FVector Step = FVector::ZeroVector;
 	if (bUseRelativeOffset)
 	{
-		Step += RelativeOffset * BoundsSize;
+		Step += RelativeOffset.Constant * BoundsSize;
 	}
 	if (bUseConstantOffset)
 	{
-		Step += ConstantOffset;
+		Step += ConstantOffset.Constant;
 	}
 	return Step;
 }
@@ -42,17 +101,17 @@ int32 UPCGUtilsArrayModifier::ComputeCount(const FVector& BoundsSize, const FPCG
 {
 	using namespace PCGUtilsArrayModifier;
 
-	int32 Result = Count;
+	int32 Result = Count.Constant;
 	if (Mode != EPCGUtilsArrayMode::Circle && FitType == EPCGUtilsArrayFit::FitLength)
 	{
 		// Copies sit one step apart, so the spacing is how far a single step moves the copy's origin.
 		FVector StepTranslation = GetStepTranslation(BoundsSize);
 		if (Mode == EPCGUtilsArrayMode::Transform)
 		{
-			StepTranslation += ObjectOffset;
+			StepTranslation += ObjectOffset.Constant;
 		}
 		bool bStepTooShort = false;
-		Result = PCGUtilsDynMeshArrayOp::FitLengthCount(Length, StepTranslation, bStepTooShort);
+		Result = PCGUtilsDynMeshArrayOp::FitLengthCount(Length.Constant, StepTranslation, bStepTooShort);
 		if (bStepTooShort && Context)
 		{
 			Context->Warn(this, LOCTEXT("ZeroStepFit", "Array: Fit Length needs a step longer than zero; the step translation is (0, 0, 0), so only the original is kept."));
@@ -74,7 +133,7 @@ int32 UPCGUtilsArrayModifier::ComputeCount(const FVector& BoundsSize, const FPCG
 
 void UPCGUtilsArrayModifier::GetLineCopyParts(int32 CopyIndex, const FVector& BoundsSize, FMatrix& OutRotationScale, FVector& OutTranslation) const
 {
-	PCGUtilsDynMeshArrayOp::LineCopyParts(CopyIndex, GetStepTranslation(BoundsSize), RotationStep, ScaleStep, OutRotationScale, OutTranslation);
+	PCGUtilsDynMeshArrayOp::LineCopyParts(CopyIndex, GetStepTranslation(BoundsSize), RotationStep.Constant, ScaleStep.Constant, OutRotationScale, OutTranslation);
 }
 
 TArray<FMatrix> UPCGUtilsArrayModifier::ComputeCopyMatrices(const FVector& BoundsSize, const FPCGUtilsModifierContext* Context) const
@@ -89,17 +148,17 @@ TArray<FMatrix> UPCGUtilsArrayModifier::ComputeCopyMatrices(const FVector& Bound
 	switch (Mode)
 	{
 	case EPCGUtilsArrayMode::Line:
-		PCGUtilsDynMeshArrayOp::MakeLineMatrices(NumCopies, GetStepTranslation(BoundsSize), RotationStep, ScaleStep, Matrices);
+		PCGUtilsDynMeshArrayOp::MakeLineMatrices(NumCopies, GetStepTranslation(BoundsSize), RotationStep.Constant, ScaleStep.Constant, Matrices);
 		break;
 	case EPCGUtilsArrayMode::Transform:
 		// One step: turn and scale about the origin, then move by the object offset and the step translation.
 		// Every copy is the copy before it with one more step applied, so the copies spiral or grow.
 		PCGUtilsDynMeshArrayOp::MakeRepeatedStepMatrices(NumCopies,
-			PCGUtilsDynMeshArrayOp::RotationScaleMatrix(RotationStep, ScaleStep) * FTranslationMatrix(ObjectOffset + GetStepTranslation(BoundsSize)),
+			PCGUtilsDynMeshArrayOp::RotationScaleMatrix(RotationStep.Constant, ScaleStep.Constant) * FTranslationMatrix(ObjectOffset.Constant + GetStepTranslation(BoundsSize)),
 			Matrices);
 		break;
 	case EPCGUtilsArrayMode::Circle:
-		PCGUtilsDynMeshArrayOp::MakeCircleMatrices(NumCopies, CircleCenter, AxisVector(CircleAxis), TotalAngle, Matrices);
+		PCGUtilsDynMeshArrayOp::MakeCircleMatrices(NumCopies, CircleCenter.Constant, AxisVector(CircleAxis), TotalAngle.Constant, Matrices);
 		break;
 	}
 	return Matrices;
@@ -118,7 +177,6 @@ void UPCGUtilsArrayModifier::ModifyPoints(const FPCGUtilsModifierContext& Contex
 
 	// Each point in component space, and the input's bounds there (Blender uses the whole mesh's local bounds).
 	const FMatrix WorldToModifier = Context.ModifierToWorld.ToInverseMatrixWithScale();
-	const FMatrix ModifierToWorld = Context.ModifierToWorld.ToMatrixWithScale();
 	TArray<FMatrix> LocalToModifier;
 	LocalToModifier.Reserve(NumPoints);
 	FBox Bounds(ForceInit);
@@ -134,13 +192,7 @@ void UPCGUtilsArrayModifier::ModifyPoints(const FPCGUtilsModifierContext& Contex
 	const int32 NumCopies = CopyMatrices.Num();
 
 	// Place every copy of every point, then drop merged ones.
-	struct FPlaced
-	{
-		int32 Source;
-		int32 Copy;
-		FMatrix LocalToModifier;
-	};
-	TArray<FPlaced> Placed;
+	TArray<FPCGUtilsModifierPlacedPoint> Placed;
 	Placed.Reserve(NumCopies * NumPoints);
 	for (int32 Copy = 0; Copy < NumCopies; ++Copy)
 	{
@@ -157,7 +209,7 @@ void UPCGUtilsArrayModifier::ModifyPoints(const FPCGUtilsModifierContext& Contex
 				const FVector Pivot = PointLocation(Local);
 				Result = Local * FTranslationMatrix(-Pivot) * RotationScale * FTranslationMatrix(Pivot + Translation);
 			}
-			else if (Mode == EPCGUtilsArrayMode::Circle && !bAlignToRing)
+			else if (Mode == EPCGUtilsArrayMode::Circle && !bAlignToRing.Constant)
 			{
 				const FVector Pivot = PointLocation(Local);
 				Result = Local * FTranslationMatrix(CopyMatrices[Copy].TransformPosition(Pivot) - Pivot);
@@ -172,7 +224,7 @@ void UPCGUtilsArrayModifier::ModifyPoints(const FPCGUtilsModifierContext& Contex
 
 	if (bMerge && NumCopies > 1)
 	{
-		const double MergeDistanceSquared = FMath::Square(MergeDistance);
+		const double MergeDistanceSquared = FMath::Square(MergeDistance.Constant);
 		auto Location = [&](int32 Copy, int32 Index) { return Placed[Copy * NumPoints + Index].LocalToModifier.GetOrigin(); };
 		TBitArray<> Keep(true, Placed.Num());
 		for (int32 Copy = 1; Copy < NumCopies; ++Copy)
@@ -185,7 +237,7 @@ void UPCGUtilsArrayModifier::ModifyPoints(const FPCGUtilsModifierContext& Contex
 				}
 			}
 		}
-		if (bMergeFirstAndLast && NumCopies > 2)
+		if (bMergeFirstAndLast.Constant && NumCopies > 2)
 		{
 			for (int32 Index = 0; Index < NumPoints; ++Index)
 			{
@@ -195,7 +247,7 @@ void UPCGUtilsArrayModifier::ModifyPoints(const FPCGUtilsModifierContext& Contex
 				}
 			}
 		}
-		TArray<FPlaced> Kept;
+		TArray<FPCGUtilsModifierPlacedPoint> Kept;
 		Kept.Reserve(Placed.Num());
 		for (int32 Index = 0; Index < Placed.Num(); ++Index)
 		{
@@ -207,28 +259,7 @@ void UPCGUtilsArrayModifier::ModifyPoints(const FPCGUtilsModifierContext& Contex
 		Placed = MoveTemp(Kept);
 	}
 
-	TArray<int32> SourceIndices;
-	TArray<int32> CopyIndices;
-	SourceIndices.Reserve(Placed.Num());
-	CopyIndices.Reserve(Placed.Num());
-	for (const FPlaced& Item : Placed)
-	{
-		SourceIndices.Add(Item.Source);
-		CopyIndices.Add(Item.Copy);
-	}
-
-	UPCGBasePointData* Result = FPCGUtilsModifierHelpers::NewPointsFrom(Context, In, SourceIndices);
-	TPCGValueRange<FTransform> Transforms = Result->GetTransformValueRange();
-	for (int32 Index = 0; Index < Placed.Num(); ++Index)
-	{
-		Transforms[Index] = FTransform(Placed[Index].LocalToModifier * ModifierToWorld);
-	}
-
-	if (bWriteCopyIndex)
-	{
-		FPCGUtilsModifierHelpers::WritePointInt(Result, CopyIndexAttributeName, CopyIndices);
-	}
-	Out.Add(Result);
+	FPCGUtilsModifierHelpers::AppendPlacedPoints(Context, In, Placed, bMergePointData, bWriteCopyIndex ? CopyIndexAttributeName : FName(NAME_None), Out);
 }
 
 void UPCGUtilsArrayModifier::ModifyPath(const FPCGUtilsModifierContext& Context, const UPCGSplineData* In, TArray<UPCGSplineData*>& Out) const
@@ -267,7 +298,7 @@ void UPCGUtilsArrayModifier::ModifyPath(const FPCGUtilsModifierContext& Context,
 FVector UPCGUtilsArrayModifier::GetLineMeshTranslation(int32 CopyIndex, const FVector& BoundsSize) const
 {
 	return PCGUtilsDynMeshArrayOp::LineMeshTranslation(CopyIndex, GetStepTranslation(BoundsSize),
-		bUseRelativeOffset ? RelativeOffset : FVector::ZeroVector, ScaleStep, BoundsSize);
+		bUseRelativeOffset ? RelativeOffset.Constant : FVector::ZeroVector, ScaleStep.Constant, BoundsSize);
 }
 
 void UPCGUtilsArrayModifier::ModifyMesh(const FPCGUtilsModifierContext& Context, UE::Geometry::FDynamicMesh3& Mesh) const
@@ -309,7 +340,7 @@ void UPCGUtilsArrayModifier::ModifyMesh(const FPCGUtilsModifierContext& Context,
 
 	FPCGUtilsDynMeshArrayOptions Options;
 	Options.bMerge = bMerge;
-	Options.MergeDistance = MergeDistance;
+	Options.MergeDistance = MergeDistance.Constant;
 	Options.CopyIndexLayerName = bWriteCopyIndex ? CopyIndexAttributeName : FName(NAME_None);
 	PCGUtilsDynMeshArrayOp::AppendCopies(Mesh, InMesh, Options);
 }

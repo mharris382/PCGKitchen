@@ -204,6 +204,10 @@ class FPCGUtilsDynMeshBuilderOperation;
  *
  * Factory instances are immutable once their provider emits them; mutable, per-evaluation state belongs on the
  * non-UObject operation created by `CreateOperation()`.
+ *
+ * @Data (2026-12-19): a Builder has an @Data domain, as a DynMesh does. Every node that makes one Builder out of another
+ * calls InheritDataDomain(), attribute nodes edit a duplicate that stays a Builder, and Build() puts each Builder's @Data
+ * on the mesh it realises, node by node. So a setting read from @Data gives the same value on a Builder as on its mesh.
  */
 UCLASS(Abstract, BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|DynMesh|Builders")
 class PCGKITCHENDYNMESH_API UPCGUtilsDynMeshBuilderFactoryData : public UPCGUtilsDynMeshFactoryData
@@ -241,8 +245,26 @@ public:
 	 */
 	virtual bool GetCarriedFitting(FPCGUtilsFittingDetails& OutFitting) const { return false; }
 
+	/**
+	 * The Builder this one is a modification of, whose @Data it starts with: a process node's input, Boolean's InA, the
+	 * first Builder of a Merge. Null for a Builder that starts a chain.
+	 */
+	virtual const UPCGUtilsDynMeshBuilderFactoryData* GetDataDomainSource() const { return nullptr; }
+
+	/** Copies GetDataDomainSource()'s @Data onto this Builder. Call once, when the Builder is made and its source is set. */
+	void InheritDataDomain();
+
+	/** A Builder of the same class with the same configuration: what attribute nodes edit. */
+	virtual UPCGParamData* DuplicateData(FPCGContext* Context, bool bInitializeMetadata = true) const override;
+
+	/** An attribute named without a domain is an @Data attribute, as on a DynMesh. */
+	virtual FPCGMetadataDomainID GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const override;
+
 protected:
 	virtual TSharedPtr<FPCGUtilsDynMeshBuilderOperation> CreateOperationInternal() const;
+
+	/** For DuplicateData: copies the members that are not UPROPERTYs. Reflected members are copied already. */
+	virtual void CopyNativeMembersTo(UPCGUtilsDynMeshBuilderFactoryData& Copy) const {}
 };
 
 /**
@@ -263,11 +285,14 @@ public:
 	virtual bool Prepare() { return true; }
 
 	/** Realizes this expression for one seed. Returns false (already logged) when the seed produced nothing. */
-	virtual bool Build(
-		const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const = 0;
+	bool Build(const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const;
 
 protected:
 	friend class UPCGUtilsDynMeshBuilderFactoryData;
+
+	/** The geometry work of Build(), which adds the Builder's @Data to the result afterwards. */
+	virtual bool BuildInternal(
+		const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const = 0;
 
 	/** For Prepare: the operation for a child Builder, evaluated the way this one is (rerun, or placed as a finished mesh). */
 	TSharedPtr<FPCGUtilsDynMeshBuilderOperation> CreateChildOperation(const UPCGUtilsDynMeshBuilderFactoryData& Child) const
@@ -280,6 +305,9 @@ protected:
 
 private:
 	bool bPlaceChildren = false;
+
+	/** The Builder this operation evaluates, whose @Data the result carries. Null where a wrapped operation already did it. */
+	TObjectPtr<const UPCGUtilsDynMeshBuilderFactoryData> DataSource;
 };
 
 namespace PCGUtilsDynMeshFactories

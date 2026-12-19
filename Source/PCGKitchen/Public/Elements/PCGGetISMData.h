@@ -38,6 +38,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	bool bSkipPCGDebugComponents = true;
 
+	/**
+	 * Keep only the instances whose mesh bounds, placed by the instance, overlap the Bounding Shape pin's bounds, or the
+	 * PCG component's own bounds when nothing is connected there. A component with no instance left gives no data. Off,
+	 * Must Overlap Self and Bounding Shape only choose actors, and every instance on a chosen actor is read.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
+	bool bInstancesMustOverlapBounds = false;
+
 	/** Give each point the static mesh's local bounding box. Off, points keep the default unit bounds. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	bool bBoundsFromMesh = true;
@@ -80,9 +88,14 @@ protected:
 class PCGKITCHEN_API FPCGGetISMDataElement : public FPCGDataFromActorElement
 {
 public:
-	/** Builds the point data for one component. Returns null (and logs why) when the component yields nothing. */
+	/**
+	 * Builds the point data for one component. Returns null when the component has no instances to give. With
+	 * OverlapBounds (world space), only the instances that overlap it.
+	 */
 	static UPCGBasePointData* MakeInstancePoints(FPCGContext* Context, const UPCGGetISMDataSettings& Settings,
-		const UInstancedStaticMeshComponent& Component);
+		const UInstancedStaticMeshComponent& Component, const FBox* OverlapBounds = nullptr);
+
+	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 
 protected:
 	virtual void ProcessActor(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, AActor* FoundActor) const override;

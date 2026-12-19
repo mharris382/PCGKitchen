@@ -9,7 +9,11 @@
 #include "DynamicMesh/MeshTransforms.h"
 #include "Elements/Creation/PCGDynMeshFromBuilder.h"
 #include "Elements/Creation/PCGDynMeshRealizeBuilders.h"
+#include "Helpers/PCGUtilsDataDomainHelpers.h"
 #include "Helpers/PCGUtilsParallelInputs.h"
+#include "Metadata/PCGAttributePropertySelector.h"
+#include "Metadata/PCGMetadata.h"
+#include "UObject/Package.h"
 #include "PCGContext.h"
 #include "UDynamicMesh.h"
 #include "Utils/PCGLogErrors.h"
@@ -45,7 +49,8 @@ namespace
 		FFinishedMeshPlacementOperation(const TSharedPtr<FPCGUtilsDynMeshBuilderOperation>& InChain, const FPCGUtilsFittingDetails& InFitting)
 			: Chain(InChain), Fitting(InFitting) {}
 
-		virtual bool Build(const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const override
+	protected:
+		virtual bool BuildInternal(const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const override
 		{
 			if (BuildContext.IsAuthored())
 			{
@@ -79,6 +84,7 @@ namespace
 			}
 			UPCGDynamicMeshData* MeshData = PCGUtilsAsyncObjects::NewObject<UPCGDynamicMeshData>(EvaluationContext);
 			MeshData->Initialize(MoveTemp(Mesh), MoveTemp(Materials));
+			PCGUtilsDataDomain::InheritDataAttributes(Finished.MeshData, MeshData);
 			OutResult.SetMeshData(MeshData);
 			if (Finished.SelectionData)
 			{
@@ -177,6 +183,7 @@ TSharedPtr<FPCGUtilsDynMeshBuilderOperation> UPCGUtilsDynMeshBuilderFactoryData:
 		return nullptr;
 	}
 	Operation->BindContext(InContext);
+	Operation->DataSource = this;
 	Operation->bPlaceChildren = true;
 	return Operation->Prepare() ? Operation : nullptr;
 }
@@ -244,6 +251,7 @@ TSharedPtr<FPCGUtilsDynMeshBuilderOperation> UPCGUtilsDynMeshBuilderFactoryData:
 	}
 
 	Operation->BindContext(InContext);
+	Operation->DataSource = this;
 	if (!Operation->Prepare())
 	{
 		return nullptr;
@@ -254,6 +262,55 @@ TSharedPtr<FPCGUtilsDynMeshBuilderOperation> UPCGUtilsDynMeshBuilderFactoryData:
 TSharedPtr<FPCGUtilsDynMeshBuilderOperation> UPCGUtilsDynMeshBuilderFactoryData::CreateOperationInternal() const
 {
 	return nullptr;
+}
+
+void UPCGUtilsDynMeshBuilderFactoryData::InheritDataDomain()
+{
+	PCGUtilsDataDomain::InheritDataAttributes(GetDataDomainSource(), this);
+}
+
+UPCGParamData* UPCGUtilsDynMeshBuilderFactoryData::DuplicateData(FPCGContext* Context, bool bInitializeMetadata) const
+{
+	UPCGUtilsDynMeshBuilderFactoryData* Copy = PCGUtilsAsyncObjects::NewObject<UPCGUtilsDynMeshBuilderFactoryData>(
+		Context, GetTransientPackage(), GetClass());
+	// Everything the plugin's own classes declare, so a field added to a Builder class later is copied too. Engine state
+	// above them (metadata, identity) belongs to each object.
+	for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
+	{
+		const UClass* Owner = It->GetOwnerClass();
+		if (Owner && Owner->IsChildOf(UPCGUtilsFactoryData::StaticClass()))
+		{
+			It->CopyCompleteValue_InContainer(Copy, this);
+		}
+	}
+	CopyNativeMembersTo(*Copy);
+	if (bInitializeMetadata && Metadata && Copy->Metadata)
+	{
+		Copy->Metadata->InitializeAsCopy(FPCGMetadataInitializeParams(Metadata));
+	}
+	return Copy;
+}
+
+FPCGMetadataDomainID UPCGUtilsDynMeshBuilderFactoryData::GetMetadataDomainIDFromSelector(const FPCGAttributePropertySelector& InSelector) const
+{
+	const FPCGMetadataDomainID DomainID = Super::GetMetadataDomainIDFromSelector(InSelector);
+	return DomainID.IsDefault() ? PCGMetadataDomainID::Data : DomainID;
+}
+
+bool FPCGUtilsDynMeshBuilderOperation::Build(
+	const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const
+{
+	if (!BuildInternal(BuildContext, OutResult))
+	{
+		return false;
+	}
+	if (DataSource && OutResult.MeshData)
+	{
+		// The mesh already carries the source Builder's @Data, put there when that was built, and whatever this node wrote
+		// while it ran (Project UVs From Bounds). Only what differs between the two Builders is new.
+		PCGUtilsDataDomain::ApplyDataAttributeChanges(DataSource->GetDataDomainSource(), DataSource, OutResult.MeshData);
+	}
+	return true;
 }
 
 namespace PCGUtilsDynMeshFactories

@@ -228,6 +228,15 @@ public:
 	/** True when this object was saved before the two output switches existed. */
 	bool UsesLegacyOutputMode() const;
 
+	/**
+	 * Keep only the meshes whose bounds, as placed, overlap the Bounding Shape pin's bounds, or the PCG component's own
+	 * bounds when nothing is connected there. Tested per instance on instanced components and per component on static
+	 * mesh components, for both outputs. Off, Must Overlap Self and Bounding Shape only choose actors, and every mesh on
+	 * a chosen actor is read.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Filtering", meta=(PCG_Overridable))
+	bool bMeshesMustOverlapBounds = false;
+
 	/** Excludes components tagged "PCG Generated Debug Component". */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Filtering", meta=(PCG_Overridable))
 	bool bFilterPCGDebugComponents = true;
@@ -307,6 +316,8 @@ public:
 	/** The Points output for one actor's placements: one point data per component, on the Points pin. Reads no mesh geometry. */
 	static void EmitPoints(FPCGContext* Context, const UPCGGetStaticMeshDataSettings* Settings, AActor* FoundActor,
 		TConstArrayView<FPCGUtilsStaticMeshPlacement> Placements);
+
+	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 
 protected:
 	virtual void ProcessActors(FPCGContext* Context, const UPCGDataFromActorSettings* Settings, const TArray<AActor*>& FoundActors,

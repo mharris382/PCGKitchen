@@ -94,12 +94,6 @@ FText UPCGDynMeshSimplifySettings::GetNodeTooltipText() const
 		"Cluster Edge Length is fast and rough, and Un-Subdivide reverses grid subdivision. A DynMesh Selection or "
 		"Selector limits which triangles change.");
 }
-
-EPCGChangeType UPCGDynMeshSimplifySettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	// Mode, and switching a setting between Constant and @Data, decide whether the main pin accepts Builders.
-	return Super::GetChangeTypeForProperty(PropertyChangedEvent) | EPCGChangeType::Structural;
-}
 #endif
 
 void UPCGDynMeshSimplifySettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
@@ -118,22 +112,6 @@ bool UPCGDynMeshSimplifySettings::GetRequiredSelectionDomain(UE::Geometry::EGeom
 	}
 	OutElementType = UE::Geometry::EGeometryElementType::Face;
 	return true;
-}
-
-bool UPCGDynMeshSimplifySettings::SupportsDeferredBuilderProcessing() const
-{
-	switch (Mode)
-	{
-	case EPCGDynMeshSimplifyMode::Ratio:
-		return Ratio.IsConstant() && bUseWeightMap.IsConstant() && WeightMapName.IsConstant() && WeightFactor.IsConstant();
-	case EPCGDynMeshSimplifyMode::UnSubdivide:
-		return Iterations.IsConstant();
-	case EPCGDynMeshSimplifyMode::PlanarAngle:
-		return AngleLimit.IsConstant() && bAllBoundaries.IsConstant() && bDelimitMaterial.IsConstant()
-			&& bDelimitPolygroup.IsConstant() && bDelimitUVSeams.IsConstant() && bDelimitNormalSeams.IsConstant();
-	default:
-		return true;
-	}
 }
 
 TSharedPtr<const FPCGUtilsDynMeshProcessOperation>

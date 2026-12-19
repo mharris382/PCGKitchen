@@ -385,19 +385,6 @@ FText UPCGDynMeshOffsetSurfaceSettings::GetNodeTooltipText() const
 		"Geometry Collection and offsets each piece, with Amount read per bone in @Data mode; Surface limits it to the "
 		"original surface or the cut faces, and Unmoved Faces set to Keep Their Planes stops the others from tilting.");
 }
-
-EPCGChangeType UPCGDynMeshOffsetSurfaceSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
-	const FName Member = PropertyChangedEvent.GetMemberPropertyName();
-	if (Member == GET_MEMBER_NAME_CHECKED(UPCGDynMeshOffsetSurfaceSettings, Amount)
-		|| Member == GET_MEMBER_NAME_CHECKED(UPCGDynMeshOffsetSurfaceSettings, AmountScale))
-	{
-		// Switching between Constant and @Data decides whether the main pin accepts Builders.
-		ChangeType |= EPCGChangeType::Structural;
-	}
-	return ChangeType;
-}
 #endif
 
 FPCGElementPtr UPCGDynMeshOffsetSurfaceSettings::CreateElement() const

@@ -6,10 +6,14 @@
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGPointArrayData.h"
 #include "Data/PCGSplineData.h"
+#include "Details/PCGUtilsInputShorthands.h"
 #include "GameFramework/Actor.h"
+#include "Helpers/PCGUtilsParallelInputs.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataDomain.h"
+#include "PCGUtilsCustomVersion.h"
+#include "UObject/Package.h"
 #include "Utils/PCGLogErrors.h"
 
 #define LOCTEXT_NAMESPACE "PCGUtilsModifierStack"
@@ -27,6 +31,40 @@ void FPCGUtilsModifierContext::Warn(const UPCGUtilsComponentModifier* Modifier, 
 	Warning.Modifier = Modifier;
 	Warning.Message = Message;
 	Warning.WorldLocation = WorldLocation;
+}
+
+void UPCGUtilsComponentModifier::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FPCGUtilsCustomVersion::GUID);
+	Super::Serialize(Ar);
+}
+
+const UPCGUtilsComponentModifier* UPCGUtilsComponentModifier::ResolveDataValues(const FPCGUtilsModifierContext& Context, const UPCGData* InData, EPCGUtilsModifierTarget Target) const
+{
+	if (!PCGUtilsInputShorthands::HasDataValues(GetClass(), this))
+	{
+		return this;
+	}
+
+	// The modifier is shared by every input, so the values go into a copy.
+	UPCGUtilsComponentModifier* Resolved = PCGUtilsAsyncObjects::NewObject<UPCGUtilsComponentModifier>(Context.PCGContext, GetTransientPackage(), GetClass());
+	for (TFieldIterator<FProperty> It(GetClass()); It; ++It)
+	{
+		It->CopyCompleteValue_InContainer(Resolved, this);
+	}
+
+	TArray<FText> Errors;
+	const bool bResolved = PCGUtilsInputShorthands::ResolveDataValues(GetClass(), Resolved, InData,
+		[this, Target](FName SettingName) { return IsSettingUsed(SettingName, Target); }, Context.InputIndex, Errors);
+	if (Context.Warnings)
+	{
+		for (const FText& Error : Errors)
+		{
+			Context.Warn(this, FText::Format(LOCTEXT("DataValueError", "{0}: {1}"), GetModifierDisplayName(), Error));
+			Context.Warnings->Last().bIsError = true;
+		}
+	}
+	return bResolved ? Resolved : nullptr;
 }
 
 FText UPCGUtilsComponentModifier::GetModifierDisplayName() const
@@ -92,9 +130,9 @@ namespace PCGUtilsModifierStack
 			TArray<DataType*> Next;
 			for (DataType* Data : Current)
 			{
-				if (Data)
+				if (const UPCGUtilsComponentModifier* Resolved = Data ? Modifier->ResolveDataValues(Context, Data, Target) : nullptr)
 				{
-					Modify(*Modifier, Data, Next);
+					Modify(*Resolved, Data, Next);
 				}
 			}
 			Current = MoveTemp(Next);
@@ -270,6 +308,58 @@ UPCGBasePointData* FPCGUtilsModifierHelpers::NewPointsFrom(const FPCGUtilsModifi
 	return Out;
 }
 
+void FPCGUtilsModifierHelpers::AppendPlacedPoints(const FPCGUtilsModifierContext& Context, const UPCGBasePointData* Source,
+	TConstArrayView<FPCGUtilsModifierPlacedPoint> Placed, bool bMerge, FName GroupAttributeName, TArray<UPCGBasePointData*>& Out)
+{
+	const FMatrix ModifierToWorld = Context.ModifierToWorld.ToMatrixWithScale();
+
+	// The points of each output: all of them, or one list per group in the order the groups first appear.
+	TArray<TArray<int32>> Outputs;
+	TMap<int32, int32> OutputOfGroup;
+	if (bMerge)
+	{
+		// One output even when no point is left.
+		OutputOfGroup.Add(0, Outputs.AddDefaulted());
+	}
+	for (int32 Index = 0; Index < Placed.Num(); ++Index)
+	{
+		const int32 Key = bMerge ? 0 : Placed[Index].Group;
+		const int32* Known = OutputOfGroup.Find(Key);
+		const int32 Output = Known ? *Known : OutputOfGroup.Add(Key, Outputs.AddDefaulted());
+		Outputs[Output].Add(Index);
+	}
+
+	for (const TArray<int32>& Indices : Outputs)
+	{
+		TArray<int32> SourceIndices;
+		TArray<int32> Groups;
+		SourceIndices.Reserve(Indices.Num());
+		Groups.Reserve(Indices.Num());
+		for (const int32 Index : Indices)
+		{
+			SourceIndices.Add(Placed[Index].Source);
+			Groups.Add(Placed[Index].Group);
+		}
+
+		UPCGBasePointData* Result = NewPointsFrom(Context, Source, SourceIndices);
+		TPCGValueRange<FTransform> Transforms = Result->GetTransformValueRange();
+		for (int32 Index = 0; Index < Indices.Num(); ++Index)
+		{
+			// A reflected matrix becomes a transform with one negative scale axis, so handed things stay handed.
+			Transforms[Index] = FTransform(Placed[Indices[Index]].LocalToModifier * ModifierToWorld);
+		}
+		if (bMerge)
+		{
+			WritePointInt(Result, GroupAttributeName, Groups);
+		}
+		else
+		{
+			WriteDataInt(Result, GroupAttributeName, Groups[0]);
+		}
+		Out.Add(Result);
+	}
+}
+
 void FPCGUtilsModifierHelpers::WritePointInt(UPCGBasePointData* Data, FName Name, const TArray<int32>& Values)
 {
 	if (!Data || Name.IsNone())
@@ -349,7 +439,7 @@ void FPCGUtilsModifierHelpers::CopyDataDomain(const UPCGData* From, UPCGData* To
 	}
 }
 
-void FPCGUtilsModifierHelpers::LogWarningsOnGraph(FPCGContext* PCGContext, const UObject* Owner, const TArray<FPCGUtilsModifierWarning>& Warnings)
+void FPCGUtilsModifierHelpers::LogWarningsOnGraph(FPCGContext* PCGContext, const UObject* Owner, const TArray<FPCGUtilsModifierWarning>& Warnings, bool bLogWarnings)
 {
 	if (!PCGContext)
 	{
@@ -361,7 +451,15 @@ void FPCGUtilsModifierHelpers::LogWarningsOnGraph(FPCGContext* PCGContext, const
 		: GetNameSafe(Owner);
 	for (const FPCGUtilsModifierWarning& Warning : Warnings)
 	{
-		PCGLog::LogWarningOnGraph(FText::Format(INVTEXT("{0}: {1}"), FText::FromString(OwnerName), Warning.Message), PCGContext);
+		const FText Message = Owner ? FText::Format(INVTEXT("{0}: {1}"), FText::FromString(OwnerName), Warning.Message) : Warning.Message;
+		if (Warning.bIsError)
+		{
+			PCGLog::LogErrorOnGraph(Message, PCGContext);
+		}
+		else if (bLogWarnings)
+		{
+			PCGLog::LogWarningOnGraph(Message, PCGContext);
+		}
 	}
 }
 
@@ -380,10 +478,7 @@ TArray<UPCGBasePointData*> FPCGUtilsModifierHelpers::ApplyOwnerStackToPoints(FPC
 	TArray<FPCGUtilsModifierWarning> Warnings;
 	TArray<UPCGBasePointData*> Result = IPCGUtilsModifierStackOwner::FindStack(Owner)->ApplyToPoints(
 		IPCGUtilsModifierStackOwner::MakeContext(Owner, PCGContext, &Warnings), In);
-	if (bLogWarnings)
-	{
-		LogWarningsOnGraph(PCGContext, Owner, Warnings);
-	}
+	LogWarningsOnGraph(PCGContext, Owner, Warnings, bLogWarnings);
 	return Result;
 }
 
@@ -396,10 +491,7 @@ TArray<UPCGSplineData*> FPCGUtilsModifierHelpers::ApplyOwnerStackToPath(FPCGCont
 	TArray<FPCGUtilsModifierWarning> Warnings;
 	TArray<UPCGSplineData*> Result = IPCGUtilsModifierStackOwner::FindStack(Owner)->ApplyToPath(
 		IPCGUtilsModifierStackOwner::MakeContext(Owner, PCGContext, &Warnings), In);
-	if (bLogWarnings)
-	{
-		LogWarningsOnGraph(PCGContext, Owner, Warnings);
-	}
+	LogWarningsOnGraph(PCGContext, Owner, Warnings, bLogWarnings);
 	return Result;
 }
 

@@ -58,7 +58,6 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 	virtual FString GetAdditionalTitleInformation() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return PCGUtilsDynMeshNodeColor::Title; }
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
@@ -186,8 +185,7 @@ public:
 	virtual bool GetRequiredSelectionDomain(UE::Geometry::EGeometryElementType& OutElementType) const override;
 	virtual TSharedPtr<const FPCGUtilsDynMeshProcessOperation> CreateProcessOperation(FPCGContext*) const override;
 
-	/** A Builder carries no @Data until realized, so @Data-driven settings only run on realized meshes. */
-	virtual bool SupportsDeferredBuilderProcessing() const override;
+	virtual bool SupportsDeferredBuilderProcessing() const override { return true; }
 
 protected:
 	virtual FPCGElementPtr CreateElement() const override;

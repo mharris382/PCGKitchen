@@ -9,6 +9,7 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGUtilsOverlapBounds.h"
 #include "Materials/MaterialInterface.h"
 #include "PCGContext.h"
 #include "PCGPin.h"
@@ -37,6 +38,7 @@ FText UPCGGetISMDataSettings::GetNodeTooltipText() const
 	return LOCTEXT("NodeTooltip",
 		"Reads instanced static mesh components (ISM and HISM) on the selected actors back into PCG. Each component "
 		"becomes one point data set with one world-space point per instance, tagged with the component's and actor's tags. "
+		"Turn on Instances Must Overlap Bounds to read only the instances inside the PCG component's bounds or the Bounding Shape. "
 		"The mesh and material are written under names you choose; prefix a name with '@Data.' to write it once per data set.");
 }
 #endif
@@ -56,15 +58,38 @@ FPCGElementPtr UPCGGetISMDataSettings::CreateElement() const
 }
 
 UPCGBasePointData* FPCGGetISMDataElement::MakeInstancePoints(FPCGContext* Context, const UPCGGetISMDataSettings& Settings,
-	const UInstancedStaticMeshComponent& Component)
+	const UInstancedStaticMeshComponent& Component, const FBox* OverlapBounds)
 {
-	const int32 InstanceCount = Component.GetInstanceCount();
+	UStaticMesh* Mesh = Component.GetStaticMesh();
+
+	TArray<FTransform> InstanceTransforms;
+	InstanceTransforms.SetNum(Component.GetInstanceCount());
+	TArray<bool> Keep;
+	Keep.Init(true, InstanceTransforms.Num());
+	const FBox OverlapBox = Mesh ? Mesh->GetBoundingBox() : FBox(FVector::ZeroVector, FVector::ZeroVector);
+	ParallelFor(InstanceTransforms.Num(), [&](int32 Index)
+	{
+		Component.GetInstanceTransform(Index, InstanceTransforms[Index], /*bWorldSpace=*/true);
+		Keep[Index] = !OverlapBounds || PCGUtilsOverlapBounds::Overlaps(*OverlapBounds, OverlapBox, InstanceTransforms[Index]);
+	});
+	if (OverlapBounds)
+	{
+		int32 NumKept = 0;
+		for (int32 Index = 0; Index < InstanceTransforms.Num(); ++Index)
+		{
+			if (Keep[Index])
+			{
+				InstanceTransforms[NumKept++] = InstanceTransforms[Index];
+			}
+		}
+		InstanceTransforms.SetNum(NumKept);
+	}
+	const int32 InstanceCount = InstanceTransforms.Num();
 	if (InstanceCount == 0)
 	{
 		return nullptr;
 	}
 
-	UStaticMesh* Mesh = Component.GetStaticMesh();
 	UPCGPointArrayData* Points = FPCGContext::NewObject_AnyThread<UPCGPointArrayData>(Context);
 	Points->SetNumPoints(InstanceCount);
 	Points->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed
@@ -79,8 +104,7 @@ UPCGBasePointData* FPCGGetISMDataElement::MakeInstancePoints(FPCGContext* Contex
 	auto Maxs = Points->GetBoundsMaxValueRange();
 	ParallelFor(InstanceCount, [&](int32 Index)
 	{
-		FTransform Transform;
-		Component.GetInstanceTransform(Index, Transform, /*bWorldSpace=*/true);
+		const FTransform& Transform = InstanceTransforms[Index];
 		Transforms[Index] = Transform;
 		Seeds[Index] = PCGHelpers::ComputeSeedFromPosition(Transform.GetLocation());
 		Mins[Index] = MeshBounds.Min;
@@ -140,6 +164,16 @@ UPCGBasePointData* FPCGGetISMDataElement::MakeInstancePoints(FPCGContext* Contex
 	return Points;
 }
 
+void FPCGGetISMDataElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
+{
+	FPCGDataFromActorElement::GetDependenciesCrc(InParams, OutCrc);
+	const UPCGGetISMDataSettings* Settings = Cast<UPCGGetISMDataSettings>(InParams.Settings);
+	if (Settings && Settings->bInstancesMustOverlapBounds)
+	{
+		PCGUtilsOverlapBounds::CombineDependencies(InParams, OutCrc);
+	}
+}
+
 void FPCGGetISMDataElement::ProcessActor(FPCGContext* Context, const UPCGDataFromActorSettings* InSettings, AActor* FoundActor) const
 {
 	check(Context && InSettings);
@@ -150,6 +184,8 @@ void FPCGGetISMDataElement::ProcessActor(FPCGContext* Context, const UPCGDataFro
 
 	const UPCGGetISMDataSettings* Settings = CastChecked<UPCGGetISMDataSettings>(InSettings);
 	const FPCGDataFromActorContext* ActorContext = static_cast<const FPCGDataFromActorContext*>(Context);
+
+	const FBox OverlapBounds = Settings->bInstancesMustOverlapBounds ? PCGUtilsOverlapBounds::Resolve(Context) : FBox(ForceInit);
 
 	TInlineComponentArray<UInstancedStaticMeshComponent*, 4> Components;
 	FoundActor->GetComponents(Components);
@@ -163,7 +199,8 @@ void FPCGGetISMDataElement::ProcessActor(FPCGContext* Context, const UPCGDataFro
 			continue;
 		}
 
-		UPCGBasePointData* Points = MakeInstancePoints(Context, *Settings, *Component);
+		UPCGBasePointData* Points = MakeInstancePoints(Context, *Settings, *Component,
+			Settings->bInstancesMustOverlapBounds ? &OverlapBounds : nullptr);
 		if (!Points)
 		{
 			continue;

@@ -61,21 +61,6 @@ FText UPCGSetVertexColorSettings::GetNodeTooltipText() const
 }
 #endif
 
-#if WITH_EDITOR
-EPCGChangeType UPCGSetVertexColorSettings::GetChangeTypeForProperty(
-	FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
-	if (PropertyChangedEvent.GetMemberPropertyName() ==
-		GET_MEMBER_NAME_CHECKED(UPCGSetVertexColorSettings, bUseDataAttributeColor))
-	{
-		// Toggling attribute mode changes whether this node accepts a Builder, so its pins must rebuild.
-		ChangeType |= EPCGChangeType::Structural;
-	}
-	return ChangeType;
-}
-#endif
-
 FName UPCGSetVertexColorSettings::GetMainInputPinLabel() const
 {
 	return SetVertexColorMeshPin;

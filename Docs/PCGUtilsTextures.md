@@ -1,7 +1,8 @@
 # PCGUtilsTextures
 
 Textures as inputs to PCG. The first slice turns images into paths: a greyscale sampling step, an image
-vectorization library with three algorithms. The **Image Path** component, a PCG path provider traced from a
+vectorization library with three algorithms, and two nodes that use them in a graph (`Path | From Image` and
+`Builder | Image`, below). The **Image Path** component, a PCG path provider traced from a
 texture with them, lives in the authoring module `PCGUtilsComponents` since 2026-12-14 (it derives from the shared
 `UPCGPathProviderComponent`, and element modules may not depend on authoring modules); it is described here
 because it is this module's main client.
@@ -79,6 +80,44 @@ Shared behaviour, applied by `PCGUtilsVectorization::FinalizePaths`:
 Curve paths store Hermite tangents per point (`ArriveTangents`, `LeaveTangents`); a segment's Bezier handles are
 `P0 + Leave0 / 3` and `P1 - Arrive1 / 3`.
 
+## Images in a graph (2026-12-19)
+
+Both nodes sample, trace and cache the same way as the component, through `PCGUtilsImagePaths`: 32 recent traces are
+kept, keyed on the texture's content and the sampling and tracing options, so placing one image on a thousand points
+traces it once. Render targets are traced on every run. The image lies flat, as the component lays it: image right is
++Y, image up is +X. Reimporting or editing a texture a graph uses regenerates the graph.
+
+### `Path | From Image`
+
+Places an image's outlines as paths. Connect points to **In** to get the image on every point, at the point's
+transform; leave In unconnected to get it once, at the PCG actor. Each outline on each point is its own closed path.
+
+| Setting | Effect |
+| --- | --- |
+| `Image Input` | **Constant**: the `Image` set on the node, on every point. **Attribute**: each point names its own image in `Image Attribute` (default `Image`), a Soft Object Path or a String holding one. A point with an empty value gets nothing, with a warning. |
+| `Image Width` | Width of the whole image in centimetres, before fitting. The height follows its aspect ratio. |
+| `Sampling`, `Vectorization` | As on the Image Path component. |
+| `Fitting` | Scale To Fit and alignment into the point's bounds. Scale To Fit is None by default, which keeps Image Width. The image is flat, so the fit looks at X and Y only. |
+| `Fit Target` | **Shapes** (default) fits the traced outlines' own bounds, so empty margins do not count. **Image** fits the whole rectangle, so images cropped alike stay in register. |
+| `Inherit Point Attributes` | The path's points start with the attributes of the point they were placed on. |
+
+Output names are settings: `IsClosed`, `IsHole`, `PathIndex` (0 is the largest outer outline) and `PointIndex` on
+@Data, and with Curve Fit `ArriveTangent` and `LeaveTangent` on the points.
+
+### `Builder | Image`
+
+Makes a flat mesh of an image's shapes, and works as any other Builder: on Copy Builders' points, through Builder
+modifiers, or as finished DynMesh with the `DynMesh | Image` entry.
+
+- **Shape = Plane** fills the shapes, with their holes cut out.
+- **Shape = Ring** is a band of `Ring Width` along every outline, holes included. `Ring Side` puts it centred on the
+  outline, inside the shape or outside it. Bands that meet are joined, and an Inside band wider than the shape fills it.
+
+The mesh lies in XY facing +Z. Its UVs lay the image over it, so a material with the same texture lines up. Each
+separate piece is one PolyGroup, unless PolyGroup Mode is Single Group. `Curve Steps` is how finely Curve Fit's curves
+are cut into straight edges. The node has the usual Builder Fitting; a flat axis is left out of Min, Max and Average, so
+a flat image still grows to fill a point. Give it height with `DynMesh | Extrude Faces` or a Builder modifier.
+
 ## Image Path component
 
 `UImagePathComponent` (display name *Image Path*, module `PCGUtilsComponents`; a Core Redirect maps the old
@@ -114,6 +153,6 @@ and **Is Hole** (Boolean, default name `IsHole`).
 
 ## Roadmap
 
-A PCG element that vectorizes texture data inside a graph; GPU marching-squares cell classification for very large
+GPU marching-squares cell classification for very large
 images; asynchronous rebuilds; color-layer vectorization (one layer per palette color); open centerline tracing
 (skeletons) for line art.

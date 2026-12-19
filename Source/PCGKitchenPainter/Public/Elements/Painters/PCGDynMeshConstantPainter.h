@@ -18,8 +18,6 @@ class PCGKITCHENPAINTER_API UPCGDynMeshConstantPainterFactoryData
 	GENERATED_BODY()
 
 public:
-	virtual bool CanEvaluateDeferred(FText& OutReason) const override;
-
 	UPROPERTY()
 	EPCGUtilsDynMeshPainterValueType ValueType = EPCGUtilsDynMeshPainterValueType::Scalar;
 
@@ -74,7 +72,7 @@ public:
 	 * @Data mode reads one number per target mesh from that mesh's @Data domain (attribute default "Value"):
 	 * Integer32, Integer64, Float or Double, or any attribute narrowed by an extractor, e.g. PathColor.R. The
 	 * @Data. prefix is optional on DynMesh data. The attribute is required on every target; a target without it
-	 * fails with an error naming the attribute and is not painted. Static Mesh Component targets carry no @Data,
+	 * fails with an error naming the attribute and is not painted. A Builder's @Data is read the same way. Static Mesh Component targets carry no @Data,
 	 * so @Data mode cannot be used with Paint Static Mesh Vertex Colors.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",

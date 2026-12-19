@@ -33,14 +33,6 @@ namespace PCGUtilsModifierElement
 		return Target ? Target->GetActorTransform() : FTransform::Identity;
 	}
 
-	void LogWarnings(FPCGContext* Context, const TArray<FPCGUtilsModifierWarning>& Warnings)
-	{
-		for (const FPCGUtilsModifierWarning& Warning : Warnings)
-		{
-			PCGLog::LogWarningOnGraph(Warning.Message, Context);
-		}
-	}
-
 	/** A stack over the node's modifiers, for the shared point and path runners. The stack only reads them. */
 	FPCGUtilsModifierStack MakeStack(const UPCGUtilsModifierElementSettings& Settings)
 	{
@@ -165,10 +157,12 @@ bool FPCGUtilsModifierElement::ExecuteInternal(FPCGContext* Context) const
 		ModifierContext.Warnings = &Warnings;
 
 		TArray<FPCGTaggedData> Remaining;
+		int32 InputIndex = 0;
 		for (const FPCGTaggedData& Input : Context->InputData.TaggedData)
 		{
 			const UPCGBasePointData* Points = Input.Pin == InputPin ? Cast<UPCGBasePointData>(Input.Data) : nullptr;
 			const UPCGSplineData* Spline = Input.Pin == InputPin ? Cast<UPCGSplineData>(Input.Data) : nullptr;
+			ModifierContext.InputIndex = Input.Pin == InputPin ? InputIndex++ : INDEX_NONE;
 			if (Points)
 			{
 				for (UPCGBasePointData* Result : Stack.ApplyToPoints(ModifierContext, const_cast<UPCGBasePointData*>(Points)))
@@ -193,7 +187,7 @@ bool FPCGUtilsModifierElement::ExecuteInternal(FPCGContext* Context) const
 			}
 		}
 		Context->InputData.TaggedData = MoveTemp(Remaining);
-		PCGUtilsModifierElement::LogWarnings(Context, Warnings);
+		FPCGUtilsModifierHelpers::LogWarningsOnGraph(Context, nullptr, Warnings);
 
 		// Nothing left for the mesh path: done, without the base reporting a missing mesh input.
 		const bool bHasMeshData = Context->InputData.TaggedData.ContainsByPredicate([InputPin](const FPCGTaggedData& Input)
@@ -210,6 +204,27 @@ bool FPCGUtilsModifierElement::ExecuteInternal(FPCGContext* Context) const
 
 bool FPCGUtilsModifierMeshOperation::Execute(const FPCGUtilsDynMeshProcessInvocation& Invocation, FPCGUtilsDynMeshProcessOutcome& OutOutcome) const
 {
+	// Each input's own @Data values first, before anything is changed: a setting that cannot be read fails the input.
+	TArray<FPCGUtilsModifierWarning> Warnings;
+	FPCGUtilsModifierContext ModifierContext;
+	ModifierContext.PCGContext = Invocation.Context;
+	ModifierContext.Warnings = &Warnings;
+	ModifierContext.InputIndex = Invocation.InputIndex;
+	const UPCGDynamicMeshData* SourceData = Invocation.SourceMeshData ? Invocation.SourceMeshData : Invocation.MeshData;
+	TArray<const UPCGUtilsComponentModifier*> Resolved;
+	bool bAllResolved = true;
+	for (const TStrongObjectPtr<UPCGUtilsComponentModifier>& Modifier : Modifiers)
+	{
+		const bool bRuns = Modifier && Modifier->SupportsTarget(EPCGUtilsModifierTarget::Mesh);
+		Resolved.Add(bRuns ? Modifier->ResolveDataValues(ModifierContext, SourceData, EPCGUtilsModifierTarget::Mesh) : Modifier.Get());
+		bAllResolved &= !bRuns || Resolved.Last() != nullptr;
+	}
+	if (!bAllResolved)
+	{
+		FPCGUtilsModifierHelpers::LogWarningsOnGraph(Invocation.Context, nullptr, Warnings);
+		return false;
+	}
+
 	// Measured before the region is extracted, so DynMesh Local is the whole mesh's centre.
 	const FTransform Frame = Invocation.ResolveSpaceFrame(Space);
 
@@ -219,13 +234,9 @@ bool FPCGUtilsModifierMeshOperation::Execute(const FPCGUtilsDynMeshProcessInvoca
 		return false;
 	}
 
-	TArray<FPCGUtilsModifierWarning> Warnings;
 	if (!Handle.IsEmptySelectionNoOp())
 	{
-		FPCGUtilsModifierContext ModifierContext;
-		ModifierContext.PCGContext = Invocation.Context;
 		ModifierContext.ModifierToWorld = Frame;
-		ModifierContext.Warnings = &Warnings;
 		if (Reference.bIsBuilder && Invocation.ReferenceMeshData)
 		{
 			// A Builder input: the reference Builder realised for the same seed. Its own frame, or its bounds centre
@@ -249,9 +260,9 @@ bool FPCGUtilsModifierMeshOperation::Execute(const FPCGUtilsDynMeshProcessInvoca
 
 		Handle.GetTargetMesh()->EditMesh([&](UE::Geometry::FDynamicMesh3& Mesh)
 		{
-			for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
+			for (int32 Index = 0; Index < Resolved.Num(); ++Index)
 			{
-				const UPCGUtilsComponentModifier* Modifier = Modifiers[Index].Get();
+				const UPCGUtilsComponentModifier* Modifier = Resolved[Index];
 				if (!Modifier)
 				{
 					continue;
@@ -272,7 +283,7 @@ bool FPCGUtilsModifierMeshOperation::Execute(const FPCGUtilsDynMeshProcessInvoca
 	{
 		return false;
 	}
-	PCGUtilsModifierElement::LogWarnings(Invocation.Context, Warnings);
+	FPCGUtilsModifierHelpers::LogWarningsOnGraph(Invocation.Context, nullptr, Warnings);
 	OutOutcome.SelectionOutcome = EPCGUtilsDynMeshProcessSelectionOutcome::Clear;
 	return true;
 }
@@ -358,9 +369,10 @@ FText UPCGUtilsArrayModifierElementSettings::GetNodeTooltipText() const
 	return LOCTEXT("ArrayTooltip",
 		"Blender's Array modifier: copies in a line, by a repeated transform, or round a circle. Works on DynMeshes and "
 		"Builders (the Selector pin narrows it to a region), on points, and on splines, with the same settings an Array "
-		"modifier on a component has. Builder inputs defer the operation until realization. This is the stackable form "
-		"of Array, the same modifier a component's stack holds; DynMesh | Array is the same mesh operation with an "
-		"override pin on every setting and point, spline and bounds placements.");
+		"modifier on a component has, each with an override pin. Point data gives one point data per copy unless Merge "
+		"Point Data is on. Builder inputs defer the operation until realization. This is the stackable form of Array, the "
+		"same modifier a component's stack holds; DynMesh | Array is the same mesh operation with point, spline and "
+		"bounds placements.");
 }
 
 FText UPCGUtilsMirrorModifierElementSettings::GetDefaultNodeTitle() const
@@ -373,10 +385,10 @@ FText UPCGUtilsMirrorModifierElementSettings::GetNodeTooltipText() const
 	return LOCTEXT("MirrorTooltip",
 		"Blender's Mirror modifier: a reflected copy across the enabled planes. Works on DynMeshes and Builders (the "
 		"Selector pin narrows it to a region), on points, and on splines, with the same settings a Mirror modifier on a "
-		"component has. Connect one point, DynMesh or Builder to Mirror Object to mirror about that object's frame. "
+		"component has, each with an override pin. Point data gives the original and each mirrored copy as their own point "
+		"data unless Merge Point Data is on. Connect one point, DynMesh or Builder to Mirror Object to mirror about that object's frame. "
 		"Builder inputs defer the operation until realization. This is the stackable form of Mirror, the same modifier "
-		"a component's stack holds; DynMesh | Mirror is the same mesh operation with an override pin on every setting "
-		"and bounds-relative planes.");
+		"a component's stack holds; DynMesh | Mirror is the same mesh operation with bounds-relative planes.");
 }
 
 FText UPCGUtilsModifierStackElementSettings::GetDefaultNodeTitle() const
@@ -389,7 +401,10 @@ FText UPCGUtilsModifierStackElementSettings::GetNodeTooltipText() const
 	return LOCTEXT("StackTooltip",
 		"A whole modifier stack in one node: the list a component shows, applied top to bottom. Works on DynMeshes and "
 		"Builders (the Selector pin narrows it to a region), on points, and on splines. A modifier that does not handle a "
-		"kind of data is skipped for it, with a warning.");
+		"kind of data is skipped for it, with a warning.\n\n"
+		"A list has no override pins. To drive it from the graph, switch a modifier's setting to @Data and write that "
+		"attribute to the input's @Data domain; a missing attribute is an error. On points and splines each modifier reads "
+		"the data it receives, so it can also read a copy index the modifier above wrote to @Data.");
 }
 #endif
 

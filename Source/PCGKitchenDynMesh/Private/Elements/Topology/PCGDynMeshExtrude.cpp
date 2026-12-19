@@ -230,18 +230,7 @@ UPCGDynMeshExtrudeSettings::UPCGDynMeshExtrudeSettings()
 FText UPCGDynMeshExtrudeSettings::GetDefaultNodeTitle() const { return LOCTEXT("Title", "DynMesh | Extrude Faces"); }
 FText UPCGDynMeshExtrudeSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("Tooltip", "Extrudes selected faces along a fixed direction, the area's average normal, or each face's own normal (Per Face Normal, which keeps the area connected and every face parallel). Distance is a constant or is read per input from an @Data attribute (such as a path's PathHeight). The cap is the result selection by default; sides or both are optional. Can assign a named result PolyGroup and emit a reusable Selector on the Result pin. Supports DynMesh, Selection and Builder inputs (Builders only with a constant Distance).");
-}
-
-EPCGChangeType UPCGDynMeshExtrudeSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
-	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGDynMeshExtrudeSettings, Distance))
-	{
-		// Switching Distance between Constant and @Data decides whether the main pin accepts Builders.
-		ChangeType |= EPCGChangeType::Structural;
-	}
-	return ChangeType;
+	return LOCTEXT("Tooltip", "Extrudes selected faces along a fixed direction, the area's average normal, or each face's own normal (Per Face Normal, which keeps the area connected and every face parallel). Distance is a constant or is read per input from an @Data attribute (such as a path's PathHeight). The cap is the result selection by default; sides or both are optional. Can assign a named result PolyGroup and emit a reusable Selector on the Result pin. Supports DynMesh, Selection and Builder inputs.");
 }
 #endif
 

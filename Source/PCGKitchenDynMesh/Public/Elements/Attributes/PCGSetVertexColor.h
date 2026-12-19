@@ -57,16 +57,10 @@ public:
 		FPCGContext* InContext) const override;
 
 	/**
-	 * Setting vertex colors never changes topology, so a Builder can be decorated with it - except in
-	 * attribute mode, where the colour is read from a Data-domain attribute on the *incoming PCG data*. A
-	 * Builder subtree's result is freshly created geometry and carries no such attribute, so that mode stays
-	 * immediate-only rather than silently resolving to the fallback colour.
+	 * Setting vertex colors never changes topology, so a Builder can be decorated with it. A color read from @Data is read
+	 * from the Builder's @Data.
 	 */
-	virtual bool SupportsDeferredBuilderProcessing() const override { return !bUseDataAttributeColor; }
-
-#if WITH_EDITOR
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
-#endif
+	virtual bool SupportsDeferredBuilderProcessing() const override { return true; }
 
 protected:
 	virtual FName GetMainInputPinLabel() const override;

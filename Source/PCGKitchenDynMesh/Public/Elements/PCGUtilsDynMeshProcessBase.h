@@ -18,6 +18,7 @@ class UPCGUtilsDynMeshSelectionFactoryData;
 class UPCGUtilsDynMeshBuilderFactoryData;
 class UPCGUtilsDynMeshProcessBuilderFactoryData;
 class UPCGData;
+enum class EPCGUtilsDynMeshBuilderSpace : uint8;
 struct FPCGUtilsDynMeshFreeProperties;
 struct FPCGUtilsDynMeshComputedProperties;
 namespace UE::Geometry { class FDynamicMesh3; }
@@ -218,7 +219,7 @@ public:
 	 * Mesh properties this node writes to each result's @Data domain after it runs (see PCGUtilsDynMeshProperties),
 	 * or null when it offers none. A node exposes a FPCGUtilsDynMeshFreeProperties UPROPERTY and returns it here;
 	 * the executor validates the names once and writes after every successful input. Immediate results only: a
-	 * realized Builder chain keeps the mesh but not intermediate @Data, so a Builder input gets a graph note instead.
+	 * Builder has no mesh to measure until it is realized, so a Builder input gets a graph note instead.
 	 */
 	virtual const FPCGUtilsDynMeshFreeProperties* GetInlineFreeProperties() const { return nullptr; }
 
@@ -234,8 +235,8 @@ public:
 
 	/**
 	 * Stamp each result with its mesh ID and operation count (see Identity). On by default: it is what lets data made
-	 * from a mesh earlier in the graph find that mesh again after it has been processed. Immediate results only; a
-	 * Builder has no @Data until it is realized.
+	 * from a mesh earlier in the graph find that mesh again after it has been processed. A Builder made from a
+	 * mesh (DynMesh | To Builder) keeps that mesh's ID and counts on; a Builder made from a shape has no ID.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Advanced", AdvancedDisplay, meta=(PCG_Overridable))
 	bool bWriteMeshID = true;
@@ -599,9 +600,13 @@ public:
 	 * each Selector on the Bound Selector pin is bound to (Selector-major, in order), tagged with that Selector's tags.
 	 * Logs a graph error naming NodeTitle, the Selector's index and what it is bound to for a Selector bound to nothing
 	 * or to a Builder, and skips it.
+	 *
+	 * BuildIn: a node that reads Builders as the meshes they make passes the space to build them in. Every Builder, on
+	 * the main pin or bound to a Selector, is then realised as authored and read as that mesh. Game thread.
 	 */
 	static TArray<FPCGUtilsDynMeshReadInput> GatherReadInputs(
-		FPCGContext* Context, const UPCGUtilsDynMeshProcessBaseSettings* Settings, FName MainPinLabel, const FText& NodeTitle);
+		FPCGContext* Context, const UPCGUtilsDynMeshProcessBaseSettings* Settings, FName MainPinLabel, const FText& NodeTitle,
+		TOptional<EPCGUtilsDynMeshBuilderSpace> BuildIn = {});
 
 	/** Resolves one read input: through the node's Selector pin, or with the bound Selector it came with. */
 	static FPCGUtilsDynMeshResolvedInput ResolveReadInput(

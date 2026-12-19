@@ -162,7 +162,8 @@ namespace
 			return !Children.IsEmpty();
 		}
 
-		virtual bool Build(const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const override
+	protected:
+		virtual bool BuildInternal(const FPCGUtilsDynMeshBuildContext& BuildContext, FPCGUtilsDynMeshBuildResult& OutResult) const override
 		{
 			bool bAny = false;
 			for (const TSharedPtr<FPCGUtilsDynMeshBuilderOperation>& Child : Children)
@@ -326,6 +327,7 @@ bool FPCGDynMeshMergeElement::ExecuteInternal(FPCGContext* Context) const
 		{
 			Merged->Sources.Add(Builder);
 		}
+		Merged->InheritDataDomain();
 		Output.Data = Merged;
 		return true;
 	}

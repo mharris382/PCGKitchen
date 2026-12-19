@@ -20,6 +20,7 @@ public:
 
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, class FDetailWidgetRow& HeaderRow,
 		IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+	/** Nothing, except for a Transform: its constant does not fit in one row, so it is edited below the header. */
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, class IDetailChildrenBuilder& ChildBuilder,
-		IPropertyTypeCustomizationUtils& CustomizationUtils) override {}
+		IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 };

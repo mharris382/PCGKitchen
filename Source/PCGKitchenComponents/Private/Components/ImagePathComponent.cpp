@@ -5,9 +5,9 @@
 #include "Engine/Texture.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
-#include "Misc/Crc.h"
 #include "PCGUtilsHelpers.h"
 #include "UObject/UObjectGlobals.h"
+#include "Vectorization/PCGUtilsImagePaths.h"
 
 #define LOCTEXT_NAMESPACE "ImagePathComponent"
 
@@ -21,24 +21,7 @@ UImagePathComponent::UImagePathComponent()
 
 uint32 UImagePathComponent::ComputeTraceKey() const
 {
-	uint32 Key = Vectorization.GetActiveHash();
-
-	FString SamplingText;
-	FPCGUtilsImageSampleOptions::StaticStruct()->ExportText(SamplingText, &Sampling, nullptr, nullptr, PPF_None, nullptr);
-	Key = FCrc::StrCrc32(*SamplingText, Key);
-
-	if (Texture)
-	{
-		Key = FCrc::StrCrc32(*Texture->GetPathName(), Key);
-		// The texture's content: its source id changes on every import or edit in the editor.
-#if WITH_EDITORONLY_DATA
-		const FGuid ContentId = Texture->Source.IsValid() ? Texture->Source.GetId() : Texture->GetLightingGuid();
-#else
-		const FGuid ContentId = Texture->GetLightingGuid();
-#endif
-		Key = FCrc::MemCrc32(&ContentId, sizeof(ContentId), Key);
-	}
-	return Key;
+	return PCGUtilsImagePaths::ComputeTraceKey(Texture, Sampling, Vectorization);
 }
 
 bool UImagePathComponent::RebuildPaths(bool bForce)
@@ -94,19 +77,12 @@ FVector UImagePathComponent::ImageToLocal(const FVector2D& Pixel) const
 	{
 		return FVector::ZeroVector;
 	}
-	const FVector2D PivotPixel(Pivot.X * CachedImageSize.X, Pivot.Y * CachedImageSize.Y);
-	return ImageVectorToLocal(Pixel - PivotPixel);
+	return PCGUtilsImagePaths::PixelToLocal(Pixel, CachedImageSize, ImageWidth, Pivot);
 }
 
 FVector UImagePathComponent::ImageVectorToLocal(const FVector2D& PixelVector) const
 {
-	if (CachedImageSize.X <= 0)
-	{
-		return FVector::ZeroVector;
-	}
-	// Upright in the Top viewport: image right is +Y, image up (-V) is +X. A rotation, so winding is kept.
-	const double Scale = ImageWidth / CachedImageSize.X;
-	return FVector(-PixelVector.Y * Scale, PixelVector.X * Scale, 0.0);
+	return PCGUtilsImagePaths::PixelVectorToLocal(PixelVector, CachedImageSize, ImageWidth);
 }
 
 TArray<FVector, TFixedAllocator<4>> UImagePathComponent::GetLocalImageCorners() const

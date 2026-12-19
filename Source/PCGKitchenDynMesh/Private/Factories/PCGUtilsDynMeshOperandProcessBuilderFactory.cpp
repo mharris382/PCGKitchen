@@ -32,7 +32,8 @@ namespace
 			return Primary.IsValid() && Operand.IsValid();
 		}
 
-		virtual bool Build(const FPCGUtilsDynMeshBuildContext& BuildContext,
+	protected:
+		virtual bool BuildInternal(const FPCGUtilsDynMeshBuildContext& BuildContext,
 			FPCGUtilsDynMeshBuildResult& OutResult) const override
 		{
 			FPCGUtilsDynMeshBuildResult A, B;
@@ -138,6 +139,11 @@ namespace
 TSharedPtr<FPCGUtilsDynMeshBuilderOperation> UPCGUtilsDynMeshOperandProcessBuilderFactoryData::CreateOperationInternal() const
 {
 	return MakeShared<FOperandProcessBuilderOperation>(this);
+}
+
+void UPCGUtilsDynMeshOperandProcessBuilderFactoryData::CopyNativeMembersTo(UPCGUtilsDynMeshBuilderFactoryData& Copy) const
+{
+	CastChecked<UPCGUtilsDynMeshOperandProcessBuilderFactoryData>(&Copy)->Operation = Operation;
 }
 
 void UPCGUtilsDynMeshOperandProcessBuilderFactoryData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const

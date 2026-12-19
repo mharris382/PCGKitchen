@@ -224,6 +224,14 @@ struct PCGKITCHENCORE_API FPCGUtilsCustomVersion
 		 */
 		GradientSingleAlignment,
 
+		/**
+		 * The Array and Mirror modifiers give each copy of point data as its own point data unless Merge Point Data is on
+		 * (2026-12-19). Modifiers saved before this, in nodes and on components, load with Merge Point Data on, which is
+		 * what they did. Their value settings also became constant-or-@Data shorthands, which need no version: the
+		 * shorthand structs load the old plain values themselves.
+		 */
+		ModifierSplitPointData,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -9,8 +9,8 @@ public class PCGKitchenTextures : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
         // Textures as PCG inputs: greyscale image sampling (CPU texture source or GPU compute), image
-        // vectorization, and the Image Path component. The path component implements PCGKitchen' path
-        // provider interface, so PCGKitchen is public.
+        // vectorization, Path | From Image and Builder | Image. The Image Path component lives in PCGKitchenComponents,
+        // above this module.
         PublicDependencyModuleNames.AddRange(
             new string[]
             {
@@ -18,13 +18,21 @@ public class PCGKitchenTextures : ModuleRules
                 "CoreUObject",
                 "Engine",
                 "PCG",
-                "PCGKitchen"
+                "PCGKitchen",
+                "PCGKitchenCore",
+                // Builder | Image is one of the primitive Builders.
+                "GeometryScriptingCore",
+                "PCGKitchenDynMesh"
             }
         );
 
         PrivateDependencyModuleNames.AddRange(
             new string[]
             {
+                "DynamicMesh",
+                "GeometryAlgorithms",
+                "GeometryCore",
+                "GeometryFramework",
                 "ImageCore",
                 "RenderCore",
                 "RHI",

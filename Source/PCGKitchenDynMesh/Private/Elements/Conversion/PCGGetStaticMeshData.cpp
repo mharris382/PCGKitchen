@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "Geometry/PCGUtilsStaticMeshDynMeshOutput.h"
 #include "Helpers/PCGHelpers.h"
+#include "Helpers/PCGUtilsOverlapBounds.h"
 #include "Materials/MaterialInterface.h"
 #include "Metadata/PCGMetadata.h"
 #include "PCGNode.h"
@@ -210,6 +211,9 @@ void FPCGGetStaticMeshDataElement::GatherPlacements(const FPCGContext* Context, 
 
 	const FPCGDataFromActorContext* ActorContext = static_cast<const FPCGDataFromActorContext*>(Context);
 
+	const bool bMustOverlap = GetSettings->bMeshesMustOverlapBounds;
+	const FBox OverlapBounds = bMustOverlap ? PCGUtilsOverlapBounds::Resolve(Context) : FBox(ForceInit);
+
 	TInlineComponentArray<UStaticMeshComponent*, 4> MeshComponents;
 	FoundActor->GetComponents(MeshComponents);
 
@@ -237,22 +241,38 @@ void FPCGGetStaticMeshDataElement::GatherPlacements(const FPCGContext* Context, 
 			continue;
 		}
 
+		const FBox MeshBounds = bMustOverlap ? StaticMesh->GetBoundingBox() : FBox(ForceInit);
+		const auto IsKept = [&](const FTransform& WorldTransform)
+		{
+			return !bMustOverlap || PCGUtilsOverlapBounds::Overlaps(OverlapBounds, MeshBounds, WorldTransform);
+		};
+
 		if (InstancedComponent)
 		{
 			const int32 InstanceCount = InstancedComponent->GetInstanceCount();
 			for (int32 InstanceIndex = 0; InstanceIndex < InstanceCount; ++InstanceIndex)
 			{
 				FTransform InstanceTransform;
-				if (InstancedComponent->GetInstanceTransform(InstanceIndex, InstanceTransform, true))
+				if (InstancedComponent->GetInstanceTransform(InstanceIndex, InstanceTransform, true) && IsKept(InstanceTransform))
 				{
 					OutPlacements.Add({StaticMesh, MeshComponent, InstanceTransform});
 				}
 			}
 		}
-		else
+		else if (IsKept(MeshComponent->GetComponentTransform()))
 		{
 			OutPlacements.Add({StaticMesh, MeshComponent, MeshComponent->GetComponentTransform()});
 		}
+	}
+}
+
+void FPCGGetStaticMeshDataElement::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
+{
+	FPCGDataFromActorElement::GetDependenciesCrc(InParams, OutCrc);
+	const UPCGGetStaticMeshDataSettings* Settings = Cast<UPCGGetStaticMeshDataSettings>(InParams.Settings);
+	if (Settings && Settings->bMeshesMustOverlapBounds)
+	{
+		PCGUtilsOverlapBounds::CombineDependencies(InParams, OutCrc);
 	}
 }
 

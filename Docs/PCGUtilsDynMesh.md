@@ -23,7 +23,7 @@ Its primary input accepts either:
 - `UPCGDynamicMeshSelectionData`, representing a materialized selection tied to its source DynMesh.
 
 It also accepts a **Builder** (see [What a Builder is](#what-a-builder-is)). Most nodes give a Builder back. A node whose
-settings need a real mesh (an `@Data` value, a Painter, a pairing by input order) and every query node read the Builder
+settings need a real mesh (a Painter on a process setting, a pairing by input order) and every query node read the Builder
 as its mesh, at its own size, and give DynMesh data or their usual output.
 
 It also exposes one optional `Selector` input. For a whole-mesh input, the selector materializes the effective
@@ -33,7 +33,8 @@ and intersected with that selection.
 `FPCGUtilsDynMeshProcessFunctions::ResolveInput()` is the common resolver for specialized/query executors.
 `FPCGUtilsDynMeshProcessBaseElement` provides the default deep-copy-and-`ProcessMesh()` mutation executor.
 
-**DynMesh | Copy Builders** preserves the Seeds input's dataset-wide `@Data` metadata on every per-seed
+**DynMesh | Copy Builders** gives every output its Builder's `@Data` (the first Builder's when several share an
+output), with the Seeds input's on top. It preserves the Seeds input's dataset-wide `@Data` metadata on every per-seed
 output. `Single` and `Per Builder` outputs preserve it when all realized seeds come from one Seeds dataset; when
 several datasets are combined there is no unambiguous `@Data` value to inherit. Seed element-domain attributes
 are not copied onto DynMesh data because they describe source points rather than the realized mesh.
@@ -65,6 +66,17 @@ every seed with the first shape fitted before the nodes after it, so a bevel kee
 way on new nodes. Copy Builders and Extrude Along Path nodes saved before 2026-12-18 use it and show it as **Rerun
 Builder Chain (Legacy)** under Deprecated, so existing graphs keep their result; untick it to switch. Tests:
 `PCGUtils.DynMesh.BuilderFinishedMesh.*`.
+
+**A Builder has an `@Data` domain** (2026-12-19), as the mesh it stands for would. To Builder copies the mesh's, every
+Builder node hands it on (Boolean InA's, Merge the first Builder's), and realising puts it on the mesh. Attribute nodes
+(Add Attribute, Attribute Math, Delete Attributes) edit it and give a Builder back; a name without a domain means
+`@Data`. Settings and Painters that read `@Data` read the Builder's, with the same result as on the realised mesh. A
+value set between two nodes is seen only by the nodes after it. A Builder made from a mesh also keeps its mesh ID.
+
+In code: whoever makes a Builder out of another overrides `GetDataDomainSource()` and calls `InheritDataDomain()`.
+`Build()` applies each Builder's own changes to the result of the one below it, so an attribute a node writes while it runs
+(Project UVs From Bounds) is kept. `DuplicateData` copies every reflected member; a class with other members overrides
+`CopyNativeMembersTo`. Tests: `PCGUtils.DynMesh.BuilderDataDomain.*`.
 
 ### Required selections and domains
 
@@ -180,7 +192,7 @@ Reusing an explicit name replaces that region. Empty result regions clear the na
 Selector result; there is no fallback to the highest group. The emitted Selector also selects nothing on
 meshes that lack its named layer. One descriptor serves all outputs and all Builder seeds without owning a mesh.
 The **Result** pin appears only while **Output Result Selector** is enabled (the default for new nodes). It keeps its Selector type
-when `Out` becomes a Builder pin or an `@Data` distance disables Builder support. The toggle controls graph
+when `Out` becomes a Builder pin or a Painter source disables Builder support. The toggle controls graph
 layout and cannot be overridden during execution; enable it on the node before wiring its Result output.
 It emits data only when a primary output was produced.
 
@@ -203,8 +215,8 @@ named region. Each retained region adds one extended integer PolyGroup layer.
 
 - **DynMesh | Extrude Faces** uses Geometry Script's underlying linear-extrude operation and options. Its result
   defaults to the extruded cap faces. Choose side faces or cap and border faces when needed. `Distance` is an
-  input shorthand: a constant, or one value per input read from `@Data` (a path's `PathHeight`, say). In `@Data`
-  mode Builder inputs are refused. See `PCGUtilsInputShorthands.md`.
+  input shorthand: a constant, or one value per input read from `@Data` (a path's `PathHeight`, say). A
+  Builder's `@Data` is read the same way. See `PCGUtilsInputShorthands.md`.
   `Direction Mode` is `Fixed Direction` (default), `Average Face Normal` (one area-weighted normal per
   extruded area), or `Per Face Normal`: each face moves Distance along its own normal while the area stays
   connected, using the engine's shell offset (`SelectionTriNormalsAngleWeightedAdjusted`), so a box's top and
@@ -318,9 +330,9 @@ named region. Each retained region adds one extended integer PolyGroup layer.
   only the two cap rims, because the 30 degree turns between side faces fail the 45 degree comparison. Lower the
   threshold or turn the filter off to bevel those too. **Old graphs do not change:** a node saved before then loads
   with the filter off, as it was saved (`FPCGUtilsCustomVersion::BevelFaceAngleFilterOnByDefault`); a node that had
-  it ticked keeps it ticked. Constant thresholds also work in deferred Builder chains.
-  Attribute mode reads a required numeric `@Data` threshold per realized mesh (default `@Data.FaceAngleThreshold`);
-  missing or invalid values are errors, with no constant fallback. Copy Builders first for attribute thresholds.
+  it ticked keeps it ticked. Thresholds also work in deferred Builder chains.
+  Attribute mode reads a required numeric `@Data` threshold per input (default `@Data.FaceAngleThreshold`);
+  missing or invalid values are errors, with no constant fallback.
   **Select | By Face Angle** exposes the same predicate independently in Selector and materialized Selection modes,
   with normal automatic conversion from native edges to vertex or face domains.
   **The filter is that Selector (2026-12-11).** Bevel builds a By Face Angle Selector from Face Normal Comparison
@@ -342,7 +354,7 @@ named region. Each retained region adds one extended integer PolyGroup layer.
   length a bevel inset from both ends needs; raise it for acute corners, where the bevel reaches further along the edge.
   The filter runs after Filter By Face Angle and after Vertex Scale's zero-weight omissions. It reports nothing when it
   removes some runs (that is its purpose) and warns when it removes every selected edge. The factor is a constant or a
-  required non-negative numeric `@Data.MinimumEdgeLengthFactor`; attribute mode reads a Builder as its mesh. There is no absolute
+  required non-negative numeric `@Data.MinimumEdgeLengthFactor`; a Builder's is read the same way. There is no absolute
   length mode: the threshold is about whether an edge can hold this bevel, so it follows the distance (and @Data or
   Vertex Scale changes to it), where a fixed length would go stale whenever the distance changes.
 
@@ -489,8 +501,7 @@ transform also moves the Builder frame; a partial or per-island one does not.
   (`Scale (input 1): attribute 'TransformScale' was not found in the input's @Data domain`). The constant is never used
   instead. Each of the three settings is checked and reported on its own. A value that is not a finite number fails
   the same way.
-- **Builders.** With all three on Constant the node defers on a Builder input as before. With any of the
-  three on `@Data` it reads a Builder as its mesh, which has no such attribute until a node writes one.
+- **Builders.** The node defers on a Builder input, and reads `@Data` settings from the Builder's `@Data`.
 - **Exact scale in a turned frame.** A non-uniform Scale along turned axes (Orientation Normal, World on a rotated
   actor, Builder Local on a rotated seed) is applied vertex by vertex, as the Inline Transform does, and normals are
   recomputed. Every other case is one transform through Geometry Script, as before.
@@ -866,6 +877,9 @@ sequence fits InA's original box, not the result so far. The result is one finis
 InA and InB were each fitted to the seed. Planar Boolean works the same way; DynMesh inputs are never moved.
 Test: `PCGUtils.DynMesh.BuilderFinishedMesh.BooleanFitsBToA`.
 
+Vertex colors (2026-12-19): when only one mesh has them, the other's faces get white (1, 1, 1, 1). The engine Boolean
+copies colors only when both meshes have them, so InB's were lost. Test: `PCGUtils.DynMesh.Boolean.OneSidedVertexColors`.
+
 **DynMesh Boolean** mirrors the engine Boolean Operation's Geometry Script operations/options and A/B/Both tag
 inheritance. Both meshes must already be in the same coordinate space (normally target-actor-local).
 
@@ -1209,9 +1223,8 @@ Generic attached attributes, skin weights and morph targets are not carried; eac
 
 A failed input check drops that pairing's output. Seam gaps and triangulation failures keep the result.
 
-**Builders and shorthands.** A Builder input works while every shorthand the current mode reads is Constant. In
-`@Data` mode the pins take DynMesh only, and a Builder wired there is converted to its mesh. Shorthands read InA's
-`@Data` and are required there: a missing attribute is an error, never a fallback to the constant.
+**Builders and shorthands.** Builder inputs work in both shorthand modes. Shorthands read InA's `@Data` (the
+Builder's, for a Builder) and are required there: a missing attribute is an error, never a fallback to the constant.
 
 A hole in B is not part of its footprint, so A stays inside it, and under Stitch the hole rim is a seam like
 the outer outline.
@@ -1375,7 +1388,8 @@ touch at a point. A guide point that lands on an edge splits that edge.
 **Use Bound Selector (2026-12-17).** The four nodes that read a mesh and put out something else (`DynMesh | Sample`,
 `DynMesh | Selection To Paths`, `DynMesh | Route Path`, `DynMesh | Trace Surface Path`) have a `Use Bound Selector`
 setting. On: the mesh pin and the `Selector` pin are replaced by one required `Bound Selector` pin, and the node
-reads the mesh the Selector is bound to, with that Selector applied. A Selector that is not bound, or is bound to a
+reads the mesh the Selector is bound to, with that Selector applied. (`DynMesh | To Bounds`, 2026-12-19, has it too and
+also takes Selectors bound to Builders, see [ToBounds.md](PCGUtilsDynMesh/ToBounds.md).) A Selector that is not bound, or is bound to a
 Builder, is an error naming the input. Nodes that change a mesh never offer this: changing a mesh always means
 having the mesh on a pin. `DynMesh | Bound Selector To Paths` is Selection To Paths with the setting on, so it shows
 when dragging from a bound Selector. `DynMesh | From Bound Selector` (compact conversion node) gives the bound
@@ -1935,8 +1949,8 @@ not on the node. A process node exposes a `FPCGUtilsDynMeshFreeProperties` UPROP
 Simplify, Remesh, Self Union, Merge by Distance, Delete, Planar Cut, Mirror, Array, Separate (both outputs) and
 every topology-base node (Extrude, Extrude to Paths, Inset, Bevel, Fill Holes) offer this under the *Mesh Stats* header, all off by
 default. Default names match the Properties node, so a renamed write before an operation (`PrevTriCount`) and a
-default-named write after it can be subtracted. Builder results are the exception: realizing a Builder keeps the
-mesh but not intermediate `@Data`, so a node given a Builder with inline writes on logs a note instead. Boolean
+default-named write after it can be subtracted. Builder results are the exception: a Builder has no
+mesh to measure until it is realized, so a node given a Builder with inline writes on logs a note instead. Boolean
 uses its own operand executor and does not offer inline writes yet. Coverage: `PCGUtils.DynMesh.Properties`.
 
 ## Offset Surface and Displace
@@ -2079,6 +2093,11 @@ process base and the Selector/Builder/Painter provider base return the color; ot
 Either, both or neither can be on. With both on the components are found once and feed both pins. With neither on
 the node has no output pin, does no work and warns on the graph. A "mesh" here is one static mesh component, or
 one instance of an instanced component.
+
+**Meshes Must Overlap Bounds** (off by default, under Filtering) keeps only the meshes whose bounds, rotated with the
+mesh, overlap the Bounding Shape pin's bounds, or the PCG component's bounds when that pin is empty. Instances are
+tested one by one, and both outputs get the filtered list. Without it, Must Overlap Self and Bounding Shape only choose
+actors, and every mesh on a chosen actor is read. Get ISM Data has the same option, **Instances Must Overlap Bounds**.
 
 **Upgrading older nodes.** Before 2026-12-09 the node had one `Output Mode` (Points or DynMesh) and one `Out` pin.
 A node saved before then (custom version `GetStaticMeshDataOutputSwitches`) loads with the switch matching its

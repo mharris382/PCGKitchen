@@ -293,6 +293,7 @@ bool FPCGUtilsDynMeshOperandProcessBaseElement::ExecuteInternal(FPCGContext* Con
 				Builder->Operation = Operation;
 				Builder->OperationConfigCrc = ConfigAr.GetCrc();
 				Builder->bContinuesFold = Step > 0;
+				Builder->InheritDataDomain();
 				Builder->AddDataDependency(Builder->PrimaryBuilder);
 				Builder->AddDataDependency(Builder->OperandBuilder);
 				Output.Data = Builder;

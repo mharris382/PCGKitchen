@@ -28,6 +28,23 @@ share one implementation. A node class only says which modifiers it runs
 (`UPCGUtilsModifierElementSettings::GetModifiers`); the base runs them. Adding a modifier class makes it available
 in Modifier | Stack with no node code, and a node of its own is a class with one instanced property.
 
+**Parameters (2026-12-19).** There are three ways to drive a modifier's settings from a graph:
+
+- *Override pins.* Modifier | Array and Modifier | Mirror have an override pin for every setting. The modifier
+  object is marked overridable on the node, so PCG makes the pins from the object's own properties and there is no second
+  copy of the settings. Enabled, Mirror Space and Mirror Component Name have no pin: the last two only matter on a
+  component.
+- *@Data attributes.* Each value setting (counts, distances, offsets, rotations, the mirror plane and the switches no
+  other setting depends on) is a constant or an attribute read from the input's `@Data` domain, chosen with the button at the end of
+  its row. This is how a Modifier | Stack is parameterised, because a list has no override pins: write the attributes to
+  the input data and every input runs the same stack with its own values. On points and splines each modifier reads
+  the data it receives, so it can also use an index the modifier above wrote. On a mesh every modifier reads the
+  node's input.
+- *Modes, toggles and names* are plain settings: an override pin on Array and Mirror, fixed in a stack.
+
+An attribute that is missing or has the wrong type is an error naming the modifier, setting and attribute, and that
+input has no point or spline output. An attribute of a setting that has no effect in the current mode is not read.
+
 **What the nodes take.** One input pin takes all of these, mixed freely, and each comes out as the same kind of
 data with its tags and metadata:
 
@@ -73,13 +90,13 @@ modifiers takes its copy matrices, Fit Length count and plane reflection from th
 Object pin is declared, checked and read by `FPCGUtilsDynMeshMirrorObject` for both Mirror nodes.
 
 The two pairs are the same operation in two forms. DynMesh | Array and DynMesh | Mirror are for meshes in a graph:
-every setting has an override pin, and they take point, spline and bounds inputs. The modifiers are the stackable
+they take point, spline and bounds inputs. The modifiers are the stackable
 form, for a component's stack and the Modifier nodes, and also work on points and splines. What only one side has:
 
 | | DynMesh node only | Modifier only |
 | --- | --- | --- |
-| Array | Points, Spline and Fit Bounds modes (they need a pin), Keep Original, Copy Transform's pivot and orientation, override pins | Transform mode (a repeated step about the origin), Rotation Step and Scale Step in Line mode, points and paths |
-| Mirror | Bounds Relative placement, Mirror Object bounds, Whole Mesh bounds source, override pins | Mirror Space (component frames), Fuse and Union for paths, markers, the mirror side attribute |
+| Array | Points, Spline and Fit Bounds modes (they need a pin), Keep Original, Copy Transform's pivot and orientation | Transform mode (a repeated step about the origin), Rotation Step and Scale Step in Line mode, points and paths |
+| Mirror | Bounds Relative placement, Mirror Object bounds, Whole Mesh bounds source | Mirror Space (component frames), Fuse and Union for paths, markers, the mirror side attribute |
 
 Both Arrays have Count, Fit Length, Circle, Relative Offset, Merge, the copy index and a Max Copies limit. Both
 Mirrors have up to three planes, the plane cut with a chosen or automatic side, the seam weld and a Mirror Object.
@@ -181,7 +198,13 @@ A zero step leaves one copy, with a warning.
 | **Circle** | Convenience form of Transform. Copies are rotated about Center around Axis by `Total Angle / Count` per copy. At 360 the copies divide the ring evenly, with no duplicate at the seam. | Move: the center. |
 | **Curve** | Count comes from Fit Curve. Copies are spaced `|D|` apart along the referenced curve and aligned to its tangent. This is what Blender gets by stacking Array (Fit Curve) with a Curve modifier. | None. The curve's own spline editor is the handle. |
 
-Optional per-copy attribute: `ArrayIndex` (int32, the copy number *c*, original = 0). Its name is exposed. On a
+**Merge Point Data** (2026-12-19, off by default): point data gives one output per copy, in copy order, so each copy
+can carry its own `@Data`. On, all the copies are in one point data, as they always were before; modifiers saved before
+this setting existed load with it on. It works per input: in a stack, turn it on in every modifier to end with one
+point data. It is not Merge, which drops points that land on each other.
+
+Optional per-copy attribute: `ArrayIndex` (int32, the copy number *c*, original = 0). Its name is exposed. It is on
+each copy's `@Data`, or on each point with Merge Point Data on. On a
 mesh it is a PolyGroup layer of that name.
 
 **Max Copies** (2026-12-18, advanced, default 4096, the limit that used to be fixed in code): a Count or a fitted
@@ -215,7 +238,8 @@ Blender's other options:
   This is snapping the designer turns on, so it gives no warning.
 
 - **Marker**: the original plus its mirror. Rotation and bounds are reflected, so handed things stay handed.
-  An optional side attribute is available (`MirrorSide`, name exposed).
+  An optional side attribute is available (`MirrorSide`, name exposed). The original and each mirrored copy are
+  separate point data, with the side on `@Data`, unless **Merge Point Data** is on (as for Array).
 - **Path, Fuse off**: two paths, the original and its mirror, with point order reversed so the winding stays
   consistent.
 - **Path, Fuse on, open source**: the designer draws half a shape with its ends on the plane. Each end within

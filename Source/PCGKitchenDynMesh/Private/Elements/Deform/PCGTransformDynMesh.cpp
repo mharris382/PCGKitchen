@@ -389,20 +389,6 @@ FText UPCGTransformDynMeshSettings::GetNodeTooltipText() const
 		"transform is recorded and applied per seed when the Builder is realized, and Builder Local Origin with "
 		"Builder Local orientation then transforms each shape about its own placement pivot.");
 }
-
-EPCGChangeType UPCGTransformDynMeshSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
-	const FName Member = PropertyChangedEvent.GetMemberPropertyName();
-	if (Member == GET_MEMBER_NAME_CHECKED(UPCGTransformDynMeshSettings, Offset)
-		|| Member == GET_MEMBER_NAME_CHECKED(UPCGTransformDynMeshSettings, Rotation)
-		|| Member == GET_MEMBER_NAME_CHECKED(UPCGTransformDynMeshSettings, Scale))
-	{
-		// Switching between Constant and @Data decides whether the main pin accepts Builders.
-		ChangeType |= EPCGChangeType::Structural;
-	}
-	return ChangeType;
-}
 #endif
 
 void UPCGTransformDynMeshSettings::PostLoad()

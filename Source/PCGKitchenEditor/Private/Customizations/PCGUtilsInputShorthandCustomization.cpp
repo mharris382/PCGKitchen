@@ -6,6 +6,8 @@
 
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "IDetailChildrenBuilder.h"
+#include "IDetailPropertyRow.h"
 #include "Details/PCGUtilsInputShorthands.h"
 #include "Details/PCGUtilsPointShorthands.h"
 #include "Metadata/PCGAttributePropertySelector.h"
@@ -31,6 +33,12 @@ namespace
 			&& Value == static_cast<uint8>(EPCGUtilsInputValueType::Attribute);
 	}
 
+	bool IsTransform(const TSharedPtr<IPropertyHandle>& ConstantHandle)
+	{
+		const FStructProperty* Property = ConstantHandle.IsValid() ? CastField<FStructProperty>(ConstantHandle->GetProperty()) : nullptr;
+		return Property && Property->Struct == TBaseStructure<FTransform>::Get();
+	}
+
 	/** Scalars use their own value widget; vector-like structs lay their components out in one row. */
 	TSharedRef<SWidget> MakeConstantWidget(const TSharedPtr<IPropertyHandle>& ConstantHandle)
 	{
@@ -41,6 +49,11 @@ namespace
 		if (!CastField<FStructProperty>(ConstantHandle->GetProperty()))
 		{
 			return ConstantHandle->CreatePropertyValueWidget();
+		}
+		if (IsTransform(ConstantHandle))
+		{
+			// Edited in the rows CustomizeChildren adds.
+			return SNullWidget::NullWidget;
 		}
 
 		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
@@ -235,6 +248,20 @@ void FPCGUtilsInputShorthandCustomization::CustomizeHeader(TSharedRef<IPropertyH
 			MakeModeToggle(InputHandle)
 		]
 	];
+}
+
+void FPCGUtilsInputShorthandCustomization::CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle,
+	IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils)
+{
+	const TSharedPtr<IPropertyHandle> InputHandle = PropertyHandle->GetChildHandle(TEXT("Input"));
+	const TSharedPtr<IPropertyHandle> ConstantHandle = PropertyHandle->GetChildHandle(TEXT("Constant"));
+	if (InputHandle.IsValid() && IsTransform(ConstantHandle))
+	{
+		ChildBuilder.AddProperty(ConstantHandle.ToSharedRef()).Visibility(TAttribute<EVisibility>::CreateLambda([InputHandle]()
+		{
+			return IsAttributeMode(InputHandle) ? EVisibility::Collapsed : EVisibility::Visible;
+		}));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

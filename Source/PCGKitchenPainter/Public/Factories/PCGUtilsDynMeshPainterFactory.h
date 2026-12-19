@@ -183,8 +183,8 @@ public:
 	/**
 	 * Whether this Painter gives the same result when it is evaluated while a Builder chain is realised (Paint Vertex
 	 * Color on a Builder) as on the realised mesh. False, with OutReason naming the Painter, the setting and why, for a
-	 * Painter that reads the mesh's @Data (a Builder has none until it is realised) or pairs its data with the consuming
-	 * node's input order. A composite asks its children. Default: true.
+	 * Painter that pairs its data with the consuming node's input order. Reading the mesh's @Data is fine: a Builder
+	 * has its own. A composite asks its children. Default: true.
 	 */
 	virtual bool CanEvaluateDeferred(FText& OutReason) const { return true; }
 

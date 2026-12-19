@@ -8,6 +8,7 @@
 #include "Helpers/PCGUtilsDataDomainHelpers.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGDynamicMeshData.h"
+#include "Data/PCGUtilsDynMeshIdentity.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Factories/PCGUtilsDynMeshBuilderFactory.h"
@@ -52,18 +53,38 @@ namespace
 		});
 	}
 
-	/** A realized mesh represents geometry, not seed points, so only the dataset-wide @Data domain transfers. */
-	void InheritSeedDataDomain(UPCGDynamicMeshData* OutputData, const UPCGSpatialData* SeedData)
+	/** The Builder results one output mesh was put together from: what its @Data comes from. */
+	struct FBuiltPieces
 	{
-		if (!OutputData || !SeedData || !OutputData->MutableMetadata() || !SeedData->ConstMetadata())
-		{
-			return;
-		}
+		const UPCGDynamicMeshData* First = nullptr;
+		int32 Num = 0;
 
-		if (FPCGMetadataDomain* OutputDomain = PCGUtilsDataDomain::GetMutableDataDomain(OutputData))
+		void Add(const UPCGDynamicMeshData* Piece)
 		{
-			PCGUtilsDataDomain::CopyDataAttributes(SeedData, *OutputDomain);
+			if (!First)
+			{
+				First = Piece;
+			}
+			++Num;
 		}
+	};
+
+	/**
+	 * The output's @Data: the Builder's (the first one's when several pieces went into one mesh, as DynMesh | Merge does),
+	 * then the seed data's on top, so a seed attribute of the same name wins. A realized mesh represents geometry, not
+	 * seed points, so only the dataset-wide @Data domain transfers.
+	 */
+	void InheritDataDomains(UPCGDynamicMeshData* OutputData, const FBuiltPieces& Pieces, const UPCGSpatialData* SeedData)
+	{
+		TArray<FName> Excluded;
+		if (Pieces.Num > 1)
+		{
+			// Several pieces in one mesh are a new mesh: it must not answer to the ID of the first one's source.
+			const FPCGUtilsDynMeshIdentityNames IdentityNames;
+			Excluded = {IdentityNames.MeshIDAttributeName, IdentityNames.OperationCountAttributeName};
+		}
+		PCGUtilsDataDomain::InheritDataAttributes(Pieces.First, OutputData, Excluded);
+		PCGUtilsDataDomain::InheritDataAttributes(SeedData, OutputData);
 	}
 }
 
@@ -121,11 +142,11 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 	}
 
 	auto EmitMesh = [Context](UDynamicMesh* Mesh, const TArray<UMaterialInterface*>& Materials,
-		const FPCGTaggedData* SourceSeedInput, const UPCGSpatialData* SeedMetadataSource)
+		const FBuiltPieces& Pieces, const FPCGTaggedData* SourceSeedInput, const UPCGSpatialData* SeedMetadataSource)
 	{
 		UPCGDynamicMeshData* OutputData = PCGUtilsAsyncObjects::NewObject<UPCGDynamicMeshData>(Context);
 		OutputData->Initialize(Mesh, /*bCanTakeOwnership=*/true, Materials);
-		InheritSeedDataDomain(OutputData, SeedMetadataSource);
+		InheritDataDomains(OutputData, Pieces, SeedMetadataSource);
 		FPCGTaggedData& Output = SourceSeedInput
 			? Context->OutputData.TaggedData.Emplace_GetRef(*SourceSeedInput)
 			: Context->OutputData.TaggedData.Emplace_GetRef();
@@ -154,6 +175,9 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 	// Accumulators for the modes that span seeds.
 	UDynamicMesh* SingleTarget = (OutputMode == EPCGUtilsDynMeshBuilderOutputMode::Single)
 		? PCGUtilsAsyncObjects::NewObject<UDynamicMesh>(Context) : nullptr;
+	FBuiltPieces SinglePieces;
+	TArray<FBuiltPieces> PerBuilderPieces;
+	PerBuilderPieces.SetNum(Operations.Num());
 	TArray<UDynamicMesh*> PerBuilderTargets;
 	if (OutputMode == EPCGUtilsDynMeshBuilderOutputMode::PerBuilder)
 	{
@@ -223,6 +247,7 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 			UDynamicMesh* SeedTarget = (OutputMode == EPCGUtilsDynMeshBuilderOutputMode::PerSeed)
 				? PCGUtilsAsyncObjects::NewObject<UDynamicMesh>(Context) : nullptr;
 
+			FBuiltPieces SeedPieces;
 			bool bAnyBuilderSelected = false;
 
 			for (int32 OperationIndex = 0; OperationIndex < Operations.Num(); ++OperationIndex)
@@ -256,12 +281,13 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 				if (OutputMode == EPCGUtilsDynMeshBuilderOutputMode::PerBuilderPerSeed)
 				{
 					// The Builder's result already *is* this output; no append or ID rebasing needed.
-					EmitMesh(SeedMesh, PerBuilderMaterials[OperationIndex], &SeedInput, SeedPointData);
+					EmitMesh(SeedMesh, PerBuilderMaterials[OperationIndex], FBuiltPieces{BuildResult.MeshData, 1}, &SeedInput, SeedPointData);
 					continue;
 				}
 
 				UDynamicMesh* Target = SeedTarget ? SeedTarget
 					: (SingleTarget ? SingleTarget : PerBuilderTargets[OperationIndex]);
+				(SeedTarget ? SeedPieces : SingleTarget ? SinglePieces : PerBuilderPieces[OperationIndex]).Add(BuildResult.MeshData);
 
 				if (!bSplitByBuilder)
 				{
@@ -280,7 +306,7 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 
 			if (SeedTarget)
 			{
-				EmitMesh(SeedTarget, ComposedMaterials, &SeedInput, SeedPointData);
+				EmitMesh(SeedTarget, ComposedMaterials, SeedPieces, &SeedInput, SeedPointData);
 			}
 		}
 	}
@@ -299,7 +325,7 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 
 	if (SingleTarget)
 	{
-		EmitMesh(SingleTarget, ComposedMaterials, /*SourceSeedInput=*/nullptr,
+		EmitMesh(SingleTarget, ComposedMaterials, SinglePieces, /*SourceSeedInput=*/nullptr,
 			bAggregateSeedMetadataIsAmbiguous ? nullptr : AggregateSeedMetadataSource);
 	}
 	for (int32 Index = 0; Index < PerBuilderTargets.Num(); ++Index)
@@ -310,7 +336,7 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 			continue;
 		}
 		// Spans every seed, so no single seed input's tags apply.
-		EmitMesh(PerBuilderTargets[Index], PerBuilderMaterials[Index], /*SourceSeedInput=*/nullptr,
+		EmitMesh(PerBuilderTargets[Index], PerBuilderMaterials[Index], PerBuilderPieces[Index], /*SourceSeedInput=*/nullptr,
 			bAggregateSeedMetadataIsAmbiguous ? nullptr : AggregateSeedMetadataSource);
 	}
 
@@ -414,8 +440,10 @@ bool PCGUtilsDynMeshBuilderRealization::RealizeWithoutSeeds(
 		UDynamicMesh* Mesh = nullptr;
 		TArray<UMaterialInterface*> Materials;
 		TSet<FString> Tags;
+		const UPCGDynamicMeshData* Data = nullptr;
 	};
 	TArray<FAuthoredBuild> Builds;
+	FBuiltPieces AllPieces;
 	TSet<FString> AllTags;
 	for (int32 Index = 0; Index < Operations.Num(); ++Index)
 	{
@@ -433,6 +461,8 @@ bool PCGUtilsDynMeshBuilderRealization::RealizeWithoutSeeds(
 		}
 		FAuthoredBuild& Build = Builds.AddDefaulted_GetRef();
 		Build.Mesh = BuildResult.MeshData->GetMutableDynamicMesh();
+		Build.Data = BuildResult.MeshData;
+		AllPieces.Add(BuildResult.MeshData);
 		for (UMaterialInterface* Material : BuildResult.MeshData->GetMaterials())
 		{
 			Build.Materials.Add(Material);
@@ -443,10 +473,11 @@ bool PCGUtilsDynMeshBuilderRealization::RealizeWithoutSeeds(
 		}
 	}
 
-	auto EmitAuthoredMesh = [Context](UDynamicMesh* Mesh, const TArray<UMaterialInterface*>& Materials, const TSet<FString>& Tags)
+	auto EmitAuthoredMesh = [Context](UDynamicMesh* Mesh, const TArray<UMaterialInterface*>& Materials, const FBuiltPieces& Pieces, const TSet<FString>& Tags)
 	{
 		UPCGDynamicMeshData* OutputData = PCGUtilsAsyncObjects::NewObject<UPCGDynamicMeshData>(Context);
 		OutputData->Initialize(Mesh, /*bCanTakeOwnership=*/true, Materials);
+		InheritDataDomains(OutputData, Pieces, /*SeedData=*/nullptr);
 		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
 		Output.Data = OutputData;
 		Output.Pin = PCGPinConstants::DefaultOutputLabel;
@@ -461,7 +492,7 @@ bool PCGUtilsDynMeshBuilderRealization::RealizeWithoutSeeds(
 		// The realised mesh is emitted as built, so its vertex and triangle IDs are the ones the chain made.
 		for (const FAuthoredBuild& Build : Builds)
 		{
-			EmitAuthoredMesh(Build.Mesh, Build.Materials, Build.Tags);
+			EmitAuthoredMesh(Build.Mesh, Build.Materials, FBuiltPieces{Build.Data, 1}, Build.Tags);
 		}
 		return true;
 	}
@@ -469,7 +500,7 @@ bool PCGUtilsDynMeshBuilderRealization::RealizeWithoutSeeds(
 	if (Builds.Num() == 1)
 	{
 		// One Builder: the same mesh as Per Builder, element IDs included (appending would compact them).
-		EmitAuthoredMesh(Builds[0].Mesh, Builds[0].Materials, AllTags);
+		EmitAuthoredMesh(Builds[0].Mesh, Builds[0].Materials, AllPieces, AllTags);
 		return true;
 	}
 
@@ -484,7 +515,7 @@ bool PCGUtilsDynMeshBuilderRealization::RealizeWithoutSeeds(
 		UGeometryScriptLibrary_MeshBasicEditFunctions::AppendMeshTransformed(
 			Target, Build.Mesh, TArray<FTransform>{FTransform::Identity}, FTransform::Identity);
 	}
-	EmitAuthoredMesh(Target, ComposedMaterials, AllTags);
+	EmitAuthoredMesh(Target, ComposedMaterials, AllPieces, AllTags);
 	return true;
 }
 

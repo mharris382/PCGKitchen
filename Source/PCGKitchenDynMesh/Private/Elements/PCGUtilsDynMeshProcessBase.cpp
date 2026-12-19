@@ -502,7 +502,7 @@ bool UPCGUtilsDynMeshProcessBaseSettings::HasDynamicPins() const
 	GetSelectorOutputs(Declared);
 	if (!Declared.IsEmpty()) { return true; }
 	// The concrete-output-type option needs the pins refreshed whenever a setting changes (Output Selection
-	// Data, or a shorthand switching to @Data and so refusing Builders), which is what dynamic pins give us.
+	// Data), which is what dynamic pins give us.
 	// A node that takes piece inputs emits the input's kind, so its output follows what is wired in.
 	return AcceptsBuilderInputs() || AcceptsPieceInputs() || GetDefault<UPCGUtilsDynMeshSettings>()->bShowConcreteOutputPinTypes;
 }
@@ -846,17 +846,35 @@ FPCGUtilsDynMeshResolvedInput FPCGUtilsDynMeshProcessFunctions::ResolveInput(
 }
 
 TArray<FPCGUtilsDynMeshReadInput> FPCGUtilsDynMeshProcessFunctions::GatherReadInputs(
-	FPCGContext* Context, const UPCGUtilsDynMeshProcessBaseSettings* Settings, FName MainPinLabel, const FText& NodeTitle)
+	FPCGContext* Context, const UPCGUtilsDynMeshProcessBaseSettings* Settings, FName MainPinLabel, const FText& NodeTitle,
+	TOptional<EPCGUtilsDynMeshBuilderSpace> BuildIn)
 {
 	check(Context);
 	check(Settings);
+
+	// The mesh Data is or, when the node builds Builders, makes. Null for a Builder that made nothing (already logged).
+	auto ReadData = [&](const UPCGData* Data) -> const UPCGData*
+	{
+		const UPCGUtilsDynMeshBuilderFactoryData* Builder = BuildIn.IsSet() ? Cast<UPCGUtilsDynMeshBuilderFactoryData>(Data) : nullptr;
+		if (!Builder)
+		{
+			return Data;
+		}
+		FPCGUtilsDynMeshBuildResult Built;
+		return PCGUtilsDynMeshBuilderRealization::BuildAuthored(Context, *Builder, BuildIn.GetValue(), NodeTitle, Built) ? Built.MeshData : nullptr;
+	};
 
 	TArray<FPCGUtilsDynMeshReadInput> Result;
 	if (!Settings->UsesBoundSelectorInput())
 	{
 		for (const FPCGTaggedData& Input : Context->InputData.GetInputsByPin(MainPinLabel))
 		{
-			Result.Emplace_GetRef().Tagged = Input;
+			if (const UPCGData* Data = ReadData(Input.Data); Data || !Input.Data)
+			{
+				FPCGTaggedData& Tagged = Result.Emplace_GetRef().Tagged;
+				Tagged = Input;
+				Tagged.Data = Data;
+			}
 		}
 		return Result;
 	}
@@ -886,7 +904,12 @@ TArray<FPCGUtilsDynMeshReadInput> FPCGUtilsDynMeshProcessFunctions::GatherReadIn
 
 		for (const UPCGData* Target : Targets)
 		{
-			if (!Cast<UPCGDynamicMeshData>(Target))
+			const UPCGData* MeshTarget = ReadData(Target);
+			if (!MeshTarget)
+			{
+				continue;
+			}
+			if (!Cast<UPCGDynamicMeshData>(MeshTarget))
 			{
 				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("BoundInputIsBuilder",
 					"{0}: Selector {1} on pin 'Bound Selector' is bound to {2}, which has no mesh until it is built. Build it with "
@@ -896,7 +919,7 @@ TArray<FPCGUtilsDynMeshReadInput> FPCGUtilsDynMeshProcessFunctions::GatherReadIn
 			}
 			FPCGUtilsDynMeshReadInput& Input = Result.Emplace_GetRef();
 			Input.Tagged = SelectorInput;
-			Input.Tagged.Data = Target;
+			Input.Tagged.Data = MeshTarget;
 			Input.Tagged.Pin = MainPinLabel;
 			Input.BoundSelector = Selector;
 			Input.bFromBoundSelector = true;
@@ -983,6 +1006,14 @@ UPCGUtilsDynMeshProcessBuilderFactoryData* FPCGUtilsDynMeshProcessBaseElement::C
 	UPCGUtilsDynMeshProcessBuilderFactoryData* Decorator =
 		PCGUtilsAsyncObjects::NewObject<UPCGUtilsDynMeshProcessBuilderFactoryData>(Context);
 	Decorator->ChildBuilder = ChildBuilder;
+	Decorator->InheritDataDomain();
+	int64 ChildMeshID = 0;
+	if (Settings->bWriteMeshID && PCGUtilsDynMeshIdentity::FindMeshID(*ChildBuilder, Settings->Identity.MeshIDAttributeName, ChildMeshID))
+	{
+		// A Builder made from a mesh keeps that mesh's ID, so its operation count has to be kept up too. One that never had
+		// an ID gets none: the realised mesh counts as having its own data's, as before.
+		PCGUtilsDynMeshIdentity::Stamp(*Decorator, *ChildBuilder, Settings->Identity, Settings->ChangesMeshTopology());
+	}
 	Decorator->ReferenceBuilder = ReferenceBuilder;
 	Decorator->Selector = Selector;
 	Decorator->Operation = Operation;
@@ -1323,8 +1354,8 @@ bool FPCGUtilsDynMeshProcessBaseElement::ExecuteInternal(FPCGContext* Context) c
 		if (BuilderCount > 0 && (FreeProperties || ComputedProperties))
 		{
 			PCGLog::LogWarningOnGraph(LOCTEXT("PropertiesOnBuilder",
-				"Output properties are not written to Builder results: realizing a Builder keeps the mesh, not "
-				"intermediate @Data. Add DynMesh | Properties after Copy Builders to read them."), Context);
+				"Output properties are not written to Builder results: a Builder has no mesh to measure until it is realized. "
+				"Add DynMesh | Properties after Copy Builders to read them."), Context);
 		}
 	}
 

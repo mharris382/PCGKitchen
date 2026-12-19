@@ -105,7 +105,11 @@ public:
 		return ChildBuilder && !ReferenceBuilder && ChildBuilder->GetCarriedFitting(OutFitting);
 	}
 
+	/** The Builder it modifies. */
+	virtual const UPCGUtilsDynMeshBuilderFactoryData* GetDataDomainSource() const override { return ChildBuilder; }
+
 protected:
+	virtual void CopyNativeMembersTo(UPCGUtilsDynMeshBuilderFactoryData& Copy) const override;
 	virtual TSharedPtr<FPCGUtilsDynMeshBuilderOperation> CreateOperationInternal() const override;
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 };

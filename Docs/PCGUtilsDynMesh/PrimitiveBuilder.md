@@ -102,6 +102,11 @@ so the height rings are borders too) is unchanged. Stars saved before 2026-12-07
 under Deprecated only while set. Coverage: `PCGUtils.DynMesh.PolyGroupEdges.StarWallColumns` and
 `LegacyStarKeepsSharedWallGroup`.
 
+### `Builder | Image` (2026-12-19)
+
+A leaf Builder that traces a texture and makes its shapes a flat mesh, filled (Plane) or as a band along the outlines
+(Ring). It lives in `PCGKitchenTextures`; see [PCGUtilsTextures.md](../PCGUtilsTextures.md).
+
 ### `Builder | Static Mesh` (2026-12-03)
 
 A leaf Builder whose shape is a Static Mesh asset. Settings: `Static Mesh` (soft reference, overridable, required),

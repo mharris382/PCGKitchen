@@ -42,14 +42,6 @@ FString UPCGDynMeshDecimateSettings::GetAdditionalTitleInformation() const
 	default: return FString();
 	}
 }
-
-EPCGChangeType UPCGDynMeshDecimateSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
-{
-	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
-	// Switching any setting between Constant and @Data decides whether the main pin accepts Builders.
-	ChangeType |= EPCGChangeType::Structural;
-	return ChangeType;
-}
 #endif
 
 UPCGDynMeshDecimateSettings::UPCGDynMeshDecimateSettings()
@@ -68,14 +60,6 @@ UPCGDynMeshDecimateSettings::UPCGDynMeshDecimateSettings()
 #if WITH_EDITORONLY_DATA
 	bExposeToLibrary = false;
 #endif
-}
-
-bool UPCGDynMeshDecimateSettings::SupportsDeferredBuilderProcessing() const
-{
-	return Ratio.IsConstant() && bUseWeightMap.IsConstant() && WeightMapName.IsConstant() && WeightFactor.IsConstant()
-		&& Iterations.IsConstant() && AngleLimit.IsConstant() && bAllBoundaries.IsConstant()
-		&& bDelimitMaterial.IsConstant() && bDelimitPolygroup.IsConstant() && bDelimitUVSeams.IsConstant()
-		&& bDelimitNormalSeams.IsConstant();
 }
 
 bool UPCGDynMeshDecimateSettings::GetRequiredSelectionDomain(UE::Geometry::EGeometryElementType& OutElementType) const

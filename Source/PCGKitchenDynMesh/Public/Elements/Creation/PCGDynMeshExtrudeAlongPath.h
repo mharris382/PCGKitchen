@@ -329,7 +329,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Output", meta = (PCG_Overridable, DisplayName = "Point Color To Vertex Color"))
 	bool bApplyPointColors = true;
 
-	/** Copy every @Data attribute of the path onto its mesh. Tags are always carried. */
+	/** Copy every @Data attribute of the Builder and of the path onto the mesh; the path's wins. Tags are always carried. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Output", meta = (PCG_Overridable))
 	bool bCopyDataAttributes = true;
 

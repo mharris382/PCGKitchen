@@ -7,6 +7,7 @@
 #include "DynamicMesh/MeshTransforms.h"
 #include "DynamicMeshEditor.h"
 #include "Elements/Creation/PrimitiveBuilder/PCGStaticMeshPrimitive.h"
+#include "Helpers/PCGUtilsDataDomainHelpers.h"
 #include "Helpers/PCGUtilsParallelInputs.h"
 #include "Materials/MaterialInterface.h"
 #include "PCGContext.h"
@@ -68,6 +69,7 @@ UPCGPrimitiveBuilderFactoryData* PCGUtilsDynMeshSourceBuilder::Make(
 	UPCGPrimitiveBuilderFactoryData* Factory = PCGUtilsAsyncObjects::NewObject<UPCGPrimitiveBuilderFactoryData>(Context);
 	Factory->Primitive = Primitive;
 	Factory->Fitting = Fitting;
+	PCGUtilsDataDomain::InheritDataAttributes(Data, Factory);
 	return Factory;
 }
 
@@ -83,7 +85,7 @@ FText UPCGDynMeshBuilderFromDynMeshSettings::GetNodeTooltipText() const
 		"DynMesh data as a Builder, one per input, each keeping its input's tags. The Builder's shape is the mesh as it "
 		"came in: its frame is the mesh's own origin and axes and its bounds the mesh's bounding box, and Fitting places "
 		"it in each seed as it places a Static Mesh. Realised with no seeds it gives the mesh back where it was. The "
-		"mesh's materials are kept. Inserted when DynMesh data is wired onto a Builder pin; the other way is DynMesh | "
+		"mesh's materials and @Data attributes are kept. Inserted when DynMesh data is wired onto a Builder pin; the other way is DynMesh | "
 		"Copy Builders.");
 }
 #endif
@@ -168,6 +170,7 @@ void UPCGDynMeshBuilderFromDynMeshSettings::CreateFactoriesBase(FPCGContext* InC
 		UPCGPrimitiveBuilderFactoryData* Factory = PCGUtilsAsyncObjects::NewObject<UPCGPrimitiveBuilderFactoryData>(InContext);
 		Factory->Primitive = Primitive;
 		Factory->Fitting = Fitting;
+		PCGUtilsDataDomain::InheritDataAttributes(Data, Factory);
 		// The provider base's own setup, past the primitive base (which would ask for one options object).
 		UPCGUtilsDynMeshFactoryData* Result = UPCGUtilsDynMeshFactoryProviderSettings::CreateFactory(InContext, Factory);
 		if (!Result)

@@ -91,10 +91,25 @@ namespace PCGUtilsInputShorthands
 	PCGKITCHENCORE_API bool ReadDataDomainValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& Selector, FVector& OutValue, FText& OutError);
 	PCGKITCHENCORE_API bool ReadDataDomainValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& Selector, FVector4& OutValue, FText& OutError);
 	PCGKITCHENCORE_API bool ReadDataDomainValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& Selector, FRotator& OutValue, FText& OutError);
+	PCGKITCHENCORE_API bool ReadDataDomainValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& Selector, FTransform& OutValue, FText& OutError);
 	PCGKITCHENCORE_API bool ReadDataDomainValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& Selector, FName& OutValue, FText& OutError);
 	PCGKITCHENCORE_API bool ReadDataDomainValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& Selector, FString& OutValue, FText& OutError);
 	/** Accepts a Soft Object Path or a String attribute. The asset is not loaded. */
 	PCGKITCHENCORE_API bool ReadDataDomainValue(const UPCGData* InData, const FPCGAttributePropertyInputSelector& Selector, FSoftObjectPath& OutValue, FText& OutError);
+
+	/** True when any input shorthand directly in Container (an instance of Type) is in @Data mode. */
+	PCGKITCHENCORE_API bool HasDataValues(const UStruct* Type, const void* Container);
+
+	/**
+	 * Reads every input shorthand directly in Container that is in @Data mode from InData and stores the value as that
+	 * shorthand's Constant, so code after this only reads Constant. For objects whose settings are not known to the
+	 * caller, such as a modifier in a stack; Container is changed, so pass a copy.
+	 * A shorthand IsUsed returns false for is left alone: a setting that has no effect must not need its attribute.
+	 * An attribute written without a domain is read from @Data on any data type, points included.
+	 * Adds one message per setting that could not be read to OutErrors, and returns false when there is any.
+	 */
+	PCGKITCHENCORE_API bool ResolveDataValues(const UStruct* Type, void* Container, const UPCGData* InData,
+		TFunctionRef<bool(FName SettingName)> IsUsed, int32 InputIndex, TArray<FText>& OutErrors);
 }
 
 /**
@@ -117,8 +132,8 @@ namespace PCGUtilsInputShorthands
 
 /**
  * Lets a literal property become a shorthand of the same name with no rename and no PostLoad: a saved bare
- * scalar (bool, int, int64, float, double, Name, String) loads into Constant and Input stays Constant. Struct
- * values (vectors, rotators) have no such path; migrate those through a _DEPRECATED property and PostLoad.
+ * scalar (bool, int, int64, float, double, Name, String) loads into Constant and Input stays Constant. So does a
+ * saved Vector, Rotator or Transform for the shorthand of that type.
  */
 #define PCGUTILS_INPUT_SHORTHAND_MISMATCHED_TAG_TRAITS(_STRUCT) \
 	template <> struct TStructOpsTypeTraits<_STRUCT> : public TStructOpsTypeTraitsBase2<_STRUCT> \
@@ -234,6 +249,7 @@ struct PCGKITCHENCORE_API FPCGUtilsInputShorthandVector : public FPCGUtilsInputS
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FVector Constant = FVector::ZeroVector;
 };
+PCGUTILS_INPUT_SHORTHAND_MISMATCHED_TAG_TRAITS(FPCGUtilsInputShorthandVector)
 
 USTRUCT(BlueprintType)
 struct PCGKITCHENCORE_API FPCGUtilsInputShorthandVector4 : public FPCGUtilsInputShorthandBase
@@ -254,6 +270,18 @@ struct PCGKITCHENCORE_API FPCGUtilsInputShorthandRotator : public FPCGUtilsInput
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FRotator Constant = FRotator::ZeroRotator;
 };
+PCGUTILS_INPUT_SHORTHAND_MISMATCHED_TAG_TRAITS(FPCGUtilsInputShorthandRotator)
+
+USTRUCT(BlueprintType)
+struct PCGKITCHENCORE_API FPCGUtilsInputShorthandTransform : public FPCGUtilsInputShorthandBase
+{
+	GENERATED_BODY()
+	PCGUTILS_INPUT_SHORTHAND_BODY(Transform, FTransform)
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
+	FTransform Constant = FTransform::Identity;
+};
+PCGUTILS_INPUT_SHORTHAND_MISMATCHED_TAG_TRAITS(FPCGUtilsInputShorthandTransform)
 
 USTRUCT(BlueprintType)
 struct PCGKITCHENCORE_API FPCGUtilsInputShorthandName : public FPCGUtilsInputShorthandBase
