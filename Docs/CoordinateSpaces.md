@@ -27,8 +27,17 @@ actor's full transform, like DynMesh | Spawn. Before that, a preview on a turned
 which looked like a fitting error although the mesh was right. This applies to every DynMesh in the project, including
 those from engine nodes; `pcgutils.DebugDynMeshAtActorTransform 0` goes back to the engine's placement.
 
-Unreal's Spawn Dynamic Mesh is not altered: it still uses only the actor's location. On a turned or scaled actor use
-DynMesh | Spawn. The retained DebugDynMesh subgraph and existing
+Unreal's Spawn Dynamic Mesh is not altered: it still uses only the actor's location, and PCGEx | Spawn Dynamic Mesh does
+the same. On a turned or scaled actor use DynMesh | Spawn. The two conventions cannot be mixed in one graph: points moved
+into "local" space by hand without the actor's rotation, with Convert To Local Space off, look right in those two nodes and
+are turned a second time by DynMesh | Spawn. Leave every Convert To Local Space (and Output To World Space) on its default
+and no manual conversion is needed at any actor rotation.
+
+An offset added to `$Position.X` in a graph is along world X, so it only points the same way while the actor keeps its
+rotation. Take the offset from two points of the actor, or use Transform Points with a relative offset, instead.
+
+PCG's point seeds and world-space noise come from world positions. Random detail that uses them changes when the actor is
+moved or turned, while everything stays in its place. The retained DebugDynMesh subgraph and existing
 museum graphs must be migrated deliberately; existing saved graph assets were not overwritten here.
 
 ## Shared conversions

@@ -23,4 +23,10 @@ public:
 	/** Nothing, except for a Transform: its constant does not fit in one row, so it is edited below the header. */
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, class IDetailChildrenBuilder& ChildBuilder,
 		IPropertyTypeCustomizationUtils& CustomizationUtils) override;
+
+	/**
+	 * The components of a vector-like constant in the order the row shows them. As declared, except a Rotator: it declares
+	 * Pitch, Yaw, Roll, and is shown X (Roll), Y (Pitch), Z (Yaw) like every other rotation in the editor.
+	 */
+	PCGKITCHENEDITOR_API static TArray<TSharedRef<IPropertyHandle>> GetOrderedComponents(const TSharedRef<IPropertyHandle>& ConstantHandle);
 };

@@ -57,15 +57,8 @@ namespace
 		}
 
 		TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-		uint32 NumChildren = 0;
-		ConstantHandle->GetNumChildren(NumChildren);
-		for (uint32 Index = 0; Index < NumChildren; ++Index)
+		for (const TSharedRef<IPropertyHandle>& Child : FPCGUtilsInputShorthandCustomization::GetOrderedComponents(ConstantHandle.ToSharedRef()))
 		{
-			const TSharedPtr<IPropertyHandle> Child = ConstantHandle->GetChildHandle(Index);
-			if (!Child.IsValid())
-			{
-				continue;
-			}
 			Row->AddSlot().FillWidth(1).Padding(0, 0, 2, 0)
 			[
 				SNew(SHorizontalBox)
@@ -178,6 +171,33 @@ namespace
 TSharedRef<IPropertyTypeCustomization> FPCGUtilsInputShorthandCustomization::MakeInstance()
 {
 	return MakeShared<FPCGUtilsInputShorthandCustomization>();
+}
+
+TArray<TSharedRef<IPropertyHandle>> FPCGUtilsInputShorthandCustomization::GetOrderedComponents(const TSharedRef<IPropertyHandle>& ConstantHandle)
+{
+	TArray<TSharedRef<IPropertyHandle>> Components;
+	const FStructProperty* Property = CastField<FStructProperty>(ConstantHandle->GetProperty());
+	if (Property && Property->Struct == TBaseStructure<FRotator>::Get())
+	{
+		for (const FName Name : { GET_MEMBER_NAME_CHECKED(FRotator, Roll), GET_MEMBER_NAME_CHECKED(FRotator, Pitch), GET_MEMBER_NAME_CHECKED(FRotator, Yaw) })
+		{
+			if (const TSharedPtr<IPropertyHandle> Child = ConstantHandle->GetChildHandle(Name))
+			{
+				Components.Add(Child.ToSharedRef());
+			}
+		}
+		return Components;
+	}
+	uint32 NumChildren = 0;
+	ConstantHandle->GetNumChildren(NumChildren);
+	for (uint32 Index = 0; Index < NumChildren; ++Index)
+	{
+		if (const TSharedPtr<IPropertyHandle> Child = ConstantHandle->GetChildHandle(Index))
+		{
+			Components.Add(Child.ToSharedRef());
+		}
+	}
+	return Components;
 }
 
 TArray<FName> FPCGUtilsInputShorthandCustomization::RegisterAll(FPropertyEditorModule& PropertyEditor)
