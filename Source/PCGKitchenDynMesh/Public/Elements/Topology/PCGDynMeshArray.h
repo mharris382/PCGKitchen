@@ -143,16 +143,14 @@ public:
 	FPCGUtilsDynMeshInlineTransform CopyTransform;
 
 	/**
-	 * Legacy translation per copy in Unreal units, expressed in Space, added to Relative Offset and Copy Transform's Offset.
-	 * Use Copy Transform's Offset instead. Nodes saved before Copy Transform existed have this value moved there when they
-	 * load, unless its override pin (ConstantOffset) is wired; it keeps working so such overrides still apply.
+	 * Not shown on the node: the translation per copy that Copy Transform's Offset replaced, read so that nodes saved
+	 * before Copy Transform existed have their value moved there when they load.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", AdvancedDisplay,
-		meta=(DisplayName="Constant Offset (Legacy)", EditCondition="Mode==EPCGUtilsDynMeshArrayMode::Count || Mode==EPCGUtilsDynMeshArrayMode::FitBounds", EditConditionHides))
+	UPROPERTY()
 	FVector ConstantOffset = FVector::ZeroVector;
 
 	/**
-	 * Coordinate frame for Relative Offset (and the legacy Constant Offset) in Count and Fit Bounds, and for the source
+	 * Coordinate frame for Relative Offset in Count and Fit Bounds, and for the source
 	 * pivot used by Point and Spline placement. Copy Transform has its own Orientation and Pivot.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))

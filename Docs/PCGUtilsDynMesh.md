@@ -671,9 +671,7 @@ DynMesh | Plane Slice (`PCGUtilsDynMeshSpaceHelpers::BoundsAnchorCoordinate`). P
   - **Saved graphs.** Nodes saved before `FPCGUtilsCustomVersion::ArrayInlineTransform` have their Constant Offset
     moved into Copy Transform's Offset on load, with the Orientation that matches their Space (World to World, Builder
     Local to Builder Local, Actor Local and DynMesh Local to Actor Local), and the mesh is unchanged. Constant Offset
-    stays as an advanced, still-working property, **Constant Offset (Legacy)**, in Space, added to the step. A node
-    whose `ConstantOffset` or `Space` override pin is wired is not moved (an override replaced the saved value), so the
-    old override keeps feeding the same value.
+    is no longer shown on the node (2026-12-20); it only exists so old saves can be read.
   - Copy Transform's fields are overridable (`PCG_Overridable` on the struct gives each field its own pin: Offset,
     Rotation, Scale, Pivot, ...). They are captured into the deferred Builder operation and are part of its CRC.
   - Builder parity holds for unrotated seeds (tested with Space DynMesh Local and Orientation Actor Local). With a turned

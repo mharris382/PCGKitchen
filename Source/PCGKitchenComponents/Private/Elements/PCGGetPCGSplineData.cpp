@@ -26,7 +26,7 @@ FText UPCGGetPCGSplineDataSettings::GetDefaultNodeTitle() const
 FText UPCGGetPCGSplineDataSettings::GetNodeTooltipText() const
 {
 	return NSLOCTEXT("PCGGetPCGSplineDataElement", "NodeTooltip",
-		"Extends Get Spline Data for UPCGSplineComponent by optionally writing Height and PreProcessSplineGraph attributes to the @Data domain.");
+		"Extends Get Spline Data for UPCGSplineComponent by optionally writing the spline's Path Data (Height, Process Path Graph and the rest) as attributes to the @Data domain.");
 }
 #endif
 

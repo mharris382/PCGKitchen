@@ -27,7 +27,12 @@ bool FPCGUtilsBakeSettings::Serialize(FArchive& Ar)
 	if (Ar.IsLoading() && Ar.GetLinker() && Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::BakeSettingsLocalFolderAndNoGroup)
 	{
 		// The defaults these settings were saved against. A value that was changed is in the file and replaces them.
-		BakedAssetGroupLabel = TEXT("DefaultGroup");
+		// A label already here came from the object's archetype (its Blueprint's "Green", say): an instance that does not
+		// repeat it in the file was saved with that label, not with the native default.
+		if (BakedAssetGroupLabel.IsEmpty())
+		{
+			BakedAssetGroupLabel = TEXT("DefaultGroup");
+		}
 		SaveFolderMode = EPCGUtilsBakeFolderMode::GlobalFolder;
 	}
 	return false;

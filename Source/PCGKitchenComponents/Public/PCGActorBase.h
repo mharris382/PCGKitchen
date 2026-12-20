@@ -4,7 +4,6 @@
 #include "GameFramework/Actor.h"
 #include "Data/PCGBakeSettings.h"
 #include "Interfaces/PCGComponentProvider.h"
-#include "OverrideGraphs.h"
 #include "PCGActorBase.generated.h"
 
 class UActorComponent;
@@ -20,8 +19,6 @@ class PCGKITCHENCOMPONENTS_API APCGActorBase : public AActor, public IPCGCompone
 
 public:
     APCGActorBase();
-	virtual void PostLoad() override;
-	virtual void PostActorCreated() override;
 	virtual UPCGComponent* GetPrimaryPCGComponent_Implementation() const override { return PCGComponent; }
 	virtual bool AllowsComponentTriggeredRegeneration_Implementation() const override
 	{
@@ -110,28 +107,6 @@ public:
     // Symmetric padding added to each side of the computed bounds.
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Bounds", meta = (ClampMin = "0.0"))
     float BoundsPadding = 50.0f;
-
-    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "PCG|Bake|Legacy", meta=(DeprecatedProperty, DeprecationMessage="Use BakeSettings.BakedAssetSaveName."))
-    FString BakedAssetSaveName;
-
-    /** Output path for baked static mesh and data assets. */
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG|Bake|Legacy", meta=(DeprecatedProperty, DeprecationMessage="Use BakeSettings.BakedAssetSavePath."))
-    FDirectoryPath BakedAssetSavePath;
-
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG|Bake|Legacy", meta=(DeprecatedProperty, DeprecationMessage="Use BakeSettings.BakedAssetGroupLabel."))
-    FString BakedAssetGroupLabel = TEXT("DefaultGroup");
-    
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Bake|Legacy", meta=(DeprecatedProperty, DeprecationMessage="Use BakeSettings.PreBakeGraph."))
-    FPCGOverrideGraph PreBakeGraph;
-    
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Bake|Legacy", meta=(DeprecatedProperty, DeprecationMessage="Use BakeSettings.PostBakeGraph."))
-    FPCGOverrideGraph PostBakeGraph;
-
-private:
-	UPROPERTY()
-	bool bBakeSettingsMigrated = false;
-
-public:
 
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "PCG", AdvancedDisplay)
     TObjectPtr<UBoxComponent> BoundsBox;

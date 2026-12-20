@@ -48,32 +48,6 @@ APCGActorBase::APCGActorBase()
     
 	BakeSettings.BakedAssetSavePath = Settings->DefaultAssetSavePath;
 	BakeSettings.SaveFolderMode = Settings->DefaultBakeFolderMode;
-	BakedAssetSavePath = Settings->DefaultAssetSavePath;
-}
-
-void APCGActorBase::PostLoad()
-{
-	Super::PostLoad();
-
-	if (!bBakeSettingsMigrated)
-	{
-		BakeSettings.BakedAssetSaveName = BakedAssetSaveName;
-		BakeSettings.BakedAssetSavePath = BakedAssetSavePath;
-		BakeSettings.BakedAssetGroupLabel = BakedAssetGroupLabel;
-		// These actors predate Save Folder Mode and always baked to Baked Asset Save Path.
-		BakeSettings.SaveFolderMode = EPCGUtilsBakeFolderMode::GlobalFolder;
-		BakeSettings.PreBakeGraph = PreBakeGraph;
-		BakeSettings.PostBakeGraph = PostBakeGraph;
-		bBakeSettingsMigrated = true;
-	}
-}
-
-void APCGActorBase::PostActorCreated()
-{
-	Super::PostActorCreated();
-	// Newly created actors already use BakeSettings and must never be treated as
-	// legacy assets on their first reload.
-	bBakeSettingsMigrated = true;
 }
 
 void APCGActorBase::OnConstruction(const FTransform& Transform)

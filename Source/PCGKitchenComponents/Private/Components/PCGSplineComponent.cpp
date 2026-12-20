@@ -11,26 +11,9 @@ UPCGSplineComponent::UPCGSplineComponent(const FObjectInitializer& ObjectInitial
 void UPCGSplineComponent::PostLoad()
 {
 	Super::PostLoad();
-	if (!bPathDataMigrated)
-	{
-		PathData.ProcessPathGraph = PreProcessSplineGraph;
-		PathData.Height = Height;
-		PathData.GroupID = GroupID;
-		PathData.bSetPathDensity = bSetPathDensity;
-		PathData.PathDensity = PathDensity;
-		PathData.bSetPathColor = bSetPathColor;
-		PathData.PathColor = PathColor;
-		bPathDataMigrated = true;
-	}
 #if WITH_EDITOR
 	SyncEditorVisualsWithPathData();
 #endif
-}
-
-void UPCGSplineComponent::OnComponentCreated()
-{
-	Super::OnComponentCreated();
-	bPathDataMigrated = true;
 }
 
 TArray<FPCGPathPoint> UPCGSplineComponent::GetPCGPathPoints_Implementation(

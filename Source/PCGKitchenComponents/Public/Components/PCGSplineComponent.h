@@ -23,7 +23,6 @@ class PCGKITCHENCOMPONENTS_API UPCGSplineComponent : public USplineComponent, pu
 public:
 	UPCGSplineComponent(const FObjectInitializer& ObjectInitializer);
 	virtual void PostLoad() override;
-	virtual void OnComponentCreated() override;
 
 
 	UFUNCTION(BlueprintNativeEvent, Category = "PCG|Spline")
@@ -52,28 +51,6 @@ public:
 	virtual FPathComponentData GetPathData_Implementation() const override { return PathData; }
 
 
-	// Legacy fields are intentionally retained for asset migration.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Deprecated", meta = (DepricatedProperty, DepricationMessage="UsePathData Version"))
-	FPCGOverrideGraph PreProcessSplineGraph;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Deprecated", meta = (DepricatedProperty, DepricationMessage="UsePathData Version"))
-	float Height = 0.0f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="PCG|Deprecated", meta = ( ToolTip = "General Purpose path ID. intended use case is to make it easy to union grouped path into single path", DeprecatedProperty, DepricationMessage="UsePathData Version"))
-	int32 GroupID = 0;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= "PCG|Deprecated", meta = (InlineEditConditionToggle))
-	bool bSetPathDensity = false;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= "PCG|Deprecated", meta = (EditCondition="bSetPathDensity", UIMin=0, UIMax=1, DeprecatedProperty, DepricationMessage="UsePathData Version"))
-	float PathDensity = 1.0f;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= "PCG|Deprecated", meta = (InlineEditConditionToggle))
-	bool bSetPathColor = false;
-	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= "PCG|Deprecated", meta = (EditCondition="bSetPathColor", DeprecatedProperty, DepricationMessage="UsePathData Version"))
-	FLinearColor PathColor = FLinearColor(1.0f, 1.0f, 1.0f);
-	
 #if WITH_EDITORONLY_DATA
 			
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Editor")
@@ -113,8 +90,4 @@ public:
 	
 protected:
 	virtual ESplineLoopMode GetSplineLoopMode() { return ESplineLoopMode::UserControlled; }
-
-private:
-	UPROPERTY()
-	bool bPathDataMigrated = false;
 };
