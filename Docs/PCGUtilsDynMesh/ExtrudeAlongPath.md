@@ -64,12 +64,12 @@ DynMesh input, so there is no selection to honour and no Selector pin.
 | `UV Scale` | 0.01 | U runs around the profile and V along the path, both by distance. Caps are planar. |
 | `Material ID` / `Cap Material ID` | 0 / 0 | Material IDs of the sides and the caps. |
 | **Mesh** group | | |
-| `Plane Tolerance` | 0.1 | How close to the bounds min / max plane a vertex must be to count as front / back, and how close two seam vertices must be to weld as a pair. |
+| `Plane Tolerance` | 0.1 | How close to the bounds min / max plane a vertex must be to count as front / back, and how close two seam vertices must be to weld as a pair. An upper limit: a small mesh uses less (5% of its length, 2% of the cross-section's size). Also sets how close path points are merged (see below). |
 | **Output** group | | |
 | `Copy Data Attributes` | on | Copies the path's `@Data` onto the mesh. Tags are always carried. |
 | **Selection Outputs** | off | Caps, Sides, Cap Rim and Seams: named Selection Outputs (see `Docs/PCGUtilsDynMesh.md`, "Selection Outputs"). Each enabled row adds its own gold pin carrying one bound Selector for every mesh the node made. They read a region layer the node writes while any of them is on: 1 cap, 2 / 3 side faces of even / odd segments, 4 the last segment of a closed path with an odd segment count (so every join is a border between two values). Not overridable, because they add pins. Nodes saved with the old Output Caps / Output Seams toggles (DynMesh Selection pins) load with Caps / Seams on, under the same pin labels; Seams keeps the vertex domain. A wire from the old pins into a node's main mesh input must move to that node's Selector pin. |
 | `Region Layer Name` | None | Advanced, under Selections. The extended PolyGroup layer the outputs read. None uses `PCGUtils.Regions.<node path>`. |
-| **Advanced** | | `Write Mesh ID` stamps a new mesh ID and an operation count of 0. The identity attributes are never copied from the path. `Suppress Warnings` (off) stops the warnings for clamped mitre corners, seams merged by nearest position and Cap Ends on an open profile; the mesh is the same and errors still log. |
+| **Advanced** | | `Write Mesh ID` stamps a new mesh ID and an operation count of 0. The identity attributes are never copied from the path. `Suppress Warnings` (off) stops the warnings for clamped mitre corners, seams merged by nearest position, paths with no length and Cap Ends on an open profile; the mesh is the same and errors still log. |
 
 ## Side convention
 
@@ -79,6 +79,12 @@ left), negate the profile's Y or reverse the path. Pinned by
 `PCGUtils.DynMesh.ExtrudeAlongPath.ProfilePlusYIsRightOfTravel`.
 
 ## Mesh mode in detail
+
+**Close points.** Path points closer together than twice `Plane Tolerance` are merged before the sweep, so duplicate
+or very close points need no clean-up first. The distance is never more than 1% of the path's length, so a small path
+keeps its shape. The first point of a run stays, an open path still ends exactly at its last point, and messages keep
+the input's own point numbers. A path with no length at all makes no mesh and logs a warning. Profile mode uses every
+point.
 
 **Front and back.** Vertices within `Plane Tolerance` of the bounds min plane of the forward axis are the front;
 those near the bounds max plane are the back. A face whose three vertices are all front (or all back) is an end face.

@@ -189,7 +189,7 @@ first cell's values. A test checks it.
 | 1 | `Voxel \| Fill Gaps` | Fills thin gaps (what a closing fills) and, optionally, enclosed cavities; Out is In with the cells added, Gaps has only them (section 4l). |
 | 1 | `Voxel \| Extrude` | Grows each cell along Direction × Amount (whole cells, rounded up), or with a negative Amount removes it and the cells beyond; separate runs per axis or a box; added cells numbered by step (section 4k). |
 | 1 | `Voxel \| Match Rules` | Rule tiles: ordered rules (open faces, thin) that may turn to fit; turns each cell's point and writes a mesh index for a collection downstream (section 4j). |
-| 1 | `Voxel \| Select \| Numeric Compare`, `Bool Compare` | A Voxel Selector that selects cells by a point attribute of the voxel set it is used on, such as the ones Cell Properties writes (section 4p.1). |
+| 1 | `Voxel \| Select \| Attribute Compare` | A Voxel Selector that selects cells by a point attribute of the voxel set it is used on, such as the ones Cell Properties writes (section 4p.1). |
 | 1 | `Voxel \| Expand` | Turns chunks back into one point per cell (section 1.2). |
 | 1 | `Voxel \| Pack Points` | Packs loose points into the empty cells against one or more voxel bodies (or into a grid's own cells), fully or part way: points move in order along paths through empty space, part-way points block later ones, and the routes can be output (section 4). |
 | 1 | `Voxel \| Cell Properties` | Writes per-cell attributes: open sides, surrounded, inside corners, neighbourhood, depth, column, components and shape (protrusions, thickness, gaps, cavities) (section 4b). Replaces the planned `Voxel \| Neighbors`. |
@@ -1394,17 +1394,17 @@ followed by `Selector | To Voxel`, which the editor inserts when a Selector wire
 - Several selectors on the one pin: a cell is selected when **any of them** selects it. Each selector's Invert is
   applied first.
 
-### 4p.1 Voxel | Select | Numeric Compare and Bool Compare (added 2026-12-17)
+### 4p.1 Voxel | Select | Attribute Compare (added 2026-12-17, renamed from Numeric / Bool Compare 2026-12-19)
 
-One node, two palette entries (`Mode`). It selects cells by a point attribute of **the voxel set the selector is
+It selects cells by a point attribute of **the voxel set the selector is
 used on**: the attribute is read from the points of the voxel node the selector is wired into, when that node runs.
 So the attributes `Voxel | Cell Properties` writes (`OpenSideCount`, `IsSurrounded`, `Depth`, ...) filter cells
 directly, with no other plugin. No input pins; output pin `Selector` (Voxel Selector).
 
 | Setting | Meaning |
 |---|---|
-| `Mode` | **Numeric**: the attribute is a number compared with `Value`. **Bool**: the attribute is true or false. Set by the palette entry. |
-| `Attribute` | Required. The point attribute or point property to test. Numeric: any number type. Bool: a Boolean, or a number (true when not 0). Default `OpenSideCount` (Numeric entry) or `IsSurrounded` (Bool entry). |
+| `Mode` | **Numeric**: the attribute is a number compared with `Value`. **Bool**: the attribute is true or false. |
+| `Attribute` | Required. The point attribute or point property to test. Numeric: any number type. Bool: a Boolean, or a number (true when not 0). Default `OpenSideCount`. |
 | `Comparison`, `Value` | Numeric only. Attribute value on the left, `Value` on the right: Equal, Not Equal, Greater or Equal, Less or Equal, Greater, Less, Nearly Equal, Nearly Not Equal. |
 | `Tolerance` | Nearly Equal / Nearly Not Equal only: how far from `Value` still counts as equal. |
 | `Is` | Bool only. Select the cells whose attribute is true (default) or false. |

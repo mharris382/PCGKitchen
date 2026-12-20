@@ -656,6 +656,20 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 			continue;
 		}
 
+		if (!bProfileMode && PCGUtilsDynMeshPathSweep::MergeClosePoints(Path, Settings->PlaneTolerance) > 0
+			&& Path.Points.Num() < (Path.bClosed ? 3 : 2))
+		{
+			// Nothing to sweep, and nothing wrong with the node: warn and go on with the other paths.
+			if (!Settings->bSuppressWarnings)
+			{
+				PCGLog::LogWarningOnGraph(ExtrudeAlongPathMessage(FText::Format(Path.bClosed
+					? LOCTEXT("ClosedPathNoLength", "Paths input {0} is closed and has fewer than 3 points that are apart from each other, so no mesh was made for it.")
+					: LOCTEXT("PathNoLength", "Paths input {0} has no length (all its points are in one place), so no mesh was made for it."),
+					FText::AsNumber(PathIndex))), Context);
+			}
+			continue;
+		}
+
 		double WidthValue = 0.0, HeightValue = 0.0;
 		if (!Settings->Width.TryReadDataValue(Input.Data, WidthValue, Error, LOCTEXT("WidthLabel", "Width"), PathIndex))
 		{
@@ -755,13 +769,13 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 					BuildContext.SeedLocalBounds += PCGUtilsDynMeshPathSweep::FromForwardSpace(ForwardBounds.Min, Options.ForwardAxis);
 					BuildContext.SeedLocalBounds += PCGUtilsDynMeshPathSweep::FromForwardSpace(ForwardBounds.Max, Options.ForwardAxis);
 					BuildContext.SeedData = Cast<const UPCGBasePointData>(Input.Data);
-					BuildContext.SeedIndex = Segment;
+					BuildContext.SeedIndex = Path.GetSourceIndex(Segment);
 					FPCGUtilsDynMeshBuildResult BuildResult;
 					if (!BuilderOperation->Build(BuildContext, BuildResult) || !BuildResult.IsValid())
 					{
 						ExtrudeAlongPathError(Context, FText::Format(LOCTEXT("BuilderFailed",
 							"Paths input {0}: the Builder produced no mesh for segment {1}."),
-							FText::AsNumber(PathIndex), FText::AsNumber(Segment)));
+							FText::AsNumber(PathIndex), FText::AsNumber(Path.GetSourceIndex(Segment))));
 						bSourcesOk = false;
 						break;
 					}
@@ -807,8 +821,8 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 					"path {0}: the back of segment {1} has {2} vertex positions and the front of segment {3} has {4}, so they "
 					"were merged by nearest position ({5} mismatched seams on this path). Give the mesh matching front and back "
 					"vertices to weld them exactly."),
-					FText::AsNumber(PathIndex), FText::AsNumber(Result.FirstMismatchSegment), FText::AsNumber(Result.FirstMismatchBackCount),
-					FText::AsNumber((Result.FirstMismatchSegment + 1) % FMath::Max(1, Path.NumSegments())),
+					FText::AsNumber(PathIndex), FText::AsNumber(Path.GetSourceIndex(Result.FirstMismatchSegment)), FText::AsNumber(Result.FirstMismatchBackCount),
+					FText::AsNumber(Path.GetSourceIndex((Result.FirstMismatchSegment + 1) % FMath::Max(1, Path.NumSegments()))),
 					FText::AsNumber(Result.FirstMismatchFrontCount), FText::AsNumber(Result.MismatchedSeams))), Context);
 			}
 		}
@@ -823,7 +837,7 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 			PCGLog::LogWarningOnGraph(ExtrudeAlongPathMessage(FText::Format(LOCTEXT("MitreClamped",
 				"Paths input {0}: the corner at point {1} needs a mitre ratio of {2}, more than Mitre Limit ({3}), so it was "
 				"stretched by {3} only and is thinner than the legs there ({4} clamped corners on this path)."),
-				FText::AsNumber(PathIndex), FText::AsNumber(Result.FirstClampedPoint), FText::AsNumber(Result.FirstClampedRatio),
+				FText::AsNumber(PathIndex), FText::AsNumber(Path.GetSourceIndex(Result.FirstClampedPoint)), FText::AsNumber(Result.FirstClampedRatio),
 				FText::AsNumber(Settings->MitreLimit), FText::AsNumber(Result.ClampedCorners))), Context);
 		}
 
@@ -832,9 +846,10 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 			TArray<FVector4> PathColors;
 			if (const UPCGBasePointData* PathPointData = Cast<const UPCGBasePointData>(Input.Data))
 			{
-				for (const FVector4& Color : PathPointData->GetConstColorValueRange())
+				const TConstPCGValueRange<FVector4> Colors = PathPointData->GetConstColorValueRange();
+				for (int32 Index = 0; Index < Path.Points.Num(); ++Index)
 				{
-					PathColors.Add(Color);
+					PathColors.Add(Colors[Path.GetSourceIndex(Index)]);
 				}
 				if (!ExtrudeAlongPathHasColor(PathColors))
 				{

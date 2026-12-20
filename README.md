@@ -367,8 +367,13 @@ subdivision, editor colors, and edit-triggered regeneration.
 
 **PCG Child Spline Component** copies a normalized section of an attached spline, or of a tagged spline
 component on another actor. It handles open and closed sources, forward wrapping across a closed-loop seam,
-configurable endpoint tangent modes, preserved editable points before and after the copied section, a Z offset,
-automatic source-change detection, and manual refresh. Its visualizer marks the copy range on the source.
+configurable endpoint tangent modes, extra editable points before and after the copied section, automatic
+source-change detection, and manual refresh. Moving, rotating or scaling the component offsets the path from the
+tracked spline, and **Offset** shifts the copied points in the tracked spline's local space. In the viewport,
+Alt-drag from the first, last or any extra point adds an extra point, and Delete removes extra points; both keep
+**Free Start Point Count** and **Free Ending Point Count** up to date. Where the path lies on the tracked spline it
+is drawn slightly to the side (**Overlap Display Offset**), so both splines can be clicked. The start and end of the
+copied section are marked green and red.
 
 **Shape Path Component** produces an ordered path from an instanced shape generator rather than hand-edited
 control points — Circle, Arc, Rectangle, Polygon and Star are built in. It and the **Image Path** component (paths
@@ -577,7 +582,7 @@ form.
 - **Voxel | Match Rules** is rule tiles for voxels: ordered rules (which faces are open, thin) that may turn to fit, written in the mesh's frame; each matched cell's point is turned to fit and gets a mesh index for a mesh collection to pick by. Rules are plain structs (inline, graph parameters, a shareable data asset) with a one-line text form.
 - **Voxel | Offset Surface** moves a voxel set's surface by any number of cells: whole layers are added or removed (Delete, or Push so the surface keeps its values), the fraction moves each cell's open faces (its bounds), and inside corners are carved by splitting those cells into boxes.
 - **Voxel | Shift Seams** slides the interior seams between boxes so they become uneven while filling exactly the same space (outer shape unchanged); chain it after Compress Random.
-- **Voxel | Select | Numeric Compare** / **Bool Compare** select cells by a point attribute of the voxel set they are used on, so Cell Properties output filters cells directly.
+- **Voxel | Select | Attribute Compare** selects cells by a point attribute of the voxel set they are used on, so Cell Properties output filters cells directly.
 - **Voxel | Cell Properties** writes per-cell attributes: open sides (bitmask, count, direction vectors), surrounded, inside corners (concave edges and corners),
   and optionally neighbour count, depth from the surface, cells above, sky visibility, connected components and cell
   index.

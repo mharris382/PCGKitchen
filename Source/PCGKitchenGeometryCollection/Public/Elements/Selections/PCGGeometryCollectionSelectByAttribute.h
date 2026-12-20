@@ -70,15 +70,15 @@ protected:
 };
 
 /**
- * GC | Select | By Numeric Attribute and By Bool Attribute: keeps the pieces whose own attribute passes a comparison,
- * the way a numeric or boolean compare filter does for points. One node with two palette entries.
+ * GC | Select | Attribute Compare: keeps the pieces whose own attribute, a number or a Boolean, passes a comparison. The
+ * name and keywords leave out "numeric" and "bool" on purpose: those searches are for PCGEx's point filters.
  *
  * Any Bones attribute can be read: one a fracture wrote (Bone Attributes), one copied in from points, or one added with
  * the stock attribute nodes. Both operands are read from the collection being selected. Only pieces are tested; lift the
  * result to clusters with the hierarchy selectors.
  */
 UCLASS(BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|Fracture|Selections",
-	meta=(Keywords="Geometry Collection GC Attribute Metadata Numeric Bool Boolean Compare Comparison Filter Value Threshold Tag Grout Operation Index Pieces Bones"))
+	meta=(Keywords="Geometry Collection GC Attribute Metadata Compare Comparison Filter Value Threshold Tag Grout Operation Index Pieces Bones"))
 class PCGKITCHENGEOMETRYCOLLECTION_API UPCGGeometryCollectionSelectByAttributeSettings
 	: public UPCGUtilsGeometryCollectionSelectionFactoryProviderSettings
 {
@@ -92,10 +92,6 @@ public:
 	virtual FText GetUndecoratedNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FString GetAdditionalTitleInformation() const override;
-	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
-	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
-	virtual bool GroupPreconfiguredSettings() const override { return false; }
-	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo) override;
 #endif
 
 	/** Whether to compare numbers or Booleans. */

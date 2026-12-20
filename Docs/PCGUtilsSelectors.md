@@ -663,7 +663,7 @@ hidden).
    `PCGUtilsSelectorConversions::RegisterConversions`. No existing selector node changes.
 
 Tests: `PCGUtils.Selectors.*` (element points, In Bounds on points, each wrapper, the node, All / None per domain),
-`PCGUtils.Selectors.VoxelCompare.*` for Voxel | Select | Numeric Compare and Bool Compare, and `PCGUtils.Voxel.SelectorPin.*` for the
+`PCGUtils.Selectors.VoxelCompare.*` for Voxel | Select | Attribute Compare, and `PCGUtils.Voxel.SelectorPin.*` for the
 optional Selector pin of Voxel | Extrude, Compress and Offset Surface (`Docs/PCGUtilsVoxel.md`, 4p).
 
 ## Debugging selections and Builders

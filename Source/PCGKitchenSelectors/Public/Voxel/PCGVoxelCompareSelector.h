@@ -10,18 +10,18 @@
 
 #include "PCGVoxelCompareSelector.generated.h"
 
-/** What Voxel | Select | Compare tests. */
+/** What Voxel | Select | Attribute Compare tests. */
 UENUM()
 enum class EPCGVoxelCompareSelectorMode : uint8
 {
-	/** The attribute is a number, compared with Value (Voxel | Select | Numeric Compare). */
+	/** The attribute is a number, compared with Value. */
 	Numeric,
-	/** The attribute is true or false (Voxel | Select | Bool Compare). A number counts as true when it is not 0. */
+	/** The attribute is true or false. A number counts as true when it is not 0. */
 	Bool,
 };
 
 /**
- * The Voxel Selector made by Voxel | Select | Numeric Compare and Bool Compare: selects the filled cells whose point
+ * The Voxel Selector made by Voxel | Select | Attribute Compare: selects the filled cells whose point
  * has an attribute value that passes a test. The attribute is read from the voxel set the selector is used on (the
  * points of the node it is wired into), so the attributes Voxel | Properties writes filter cells directly.
  */
@@ -60,12 +60,12 @@ protected:
 };
 
 /**
- * Voxel | Select | Numeric Compare and Voxel | Select | Bool Compare: a Voxel Selector that selects cells by a point
- * attribute of the voxel set it is used on. One node, two palette entries (Mode). No input pins: the attribute is
- * read from the points of the voxel node the selector is wired into, when that node runs.
+ * Voxel | Select | Attribute Compare: a Voxel Selector that selects cells by a point attribute of the voxel set it is
+ * used on. No input pins: the attribute is read from the points of the voxel node the selector is wired into, when that
+ * node runs. The name and keywords leave out "numeric" and "bool" on purpose: those searches are for PCGEx's filters.
  */
 UCLASS(BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|Voxel",
-	meta=(Keywords="Voxel Cell Cells Selector Select Compare Numeric Number Bool Boolean Attribute Filter Threshold Properties Greater Less Equal True False"))
+	meta=(Keywords="Voxel Cell Cells Selector Select Attribute Compare Filter Threshold Properties Greater Less Equal True False"))
 class PCGKITCHENSELECTORS_API UPCGVoxelCompareSelectorSettings : public UPCGUtilsFactoryProviderSettings
 {
 	GENERATED_BODY()
@@ -79,10 +79,6 @@ public:
 	virtual FName GetDefaultNodeName() const override { return TEXT("VoxelCompareSelector"); }
 	virtual FText GetUndecoratedNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
-	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
-	virtual bool GroupPreconfiguredSettings() const override { return false; }
-	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo) override;
 	virtual bool IsNodeTitleInverted() const override { return bInvert; }
 	virtual bool IsNodeTitleDecorationProperty(const FName& InPropertyName) const override
 	{
@@ -92,7 +88,7 @@ public:
 #endif
 	virtual FString GetAdditionalTitleInformation() const override;
 
-	/** Numeric: the attribute is a number compared with Value. Bool: the attribute is true or false. Set by the palette entry. */
+	/** Numeric: the attribute is a number compared with Value. Bool: the attribute is true or false. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings")
 	EPCGVoxelCompareSelectorMode Mode = EPCGVoxelCompareSelectorMode::Numeric;
 

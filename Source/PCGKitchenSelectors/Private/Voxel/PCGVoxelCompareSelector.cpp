@@ -1,7 +1,6 @@
 // Copyright Max Harris
 
 #include "Voxel/PCGVoxelCompareSelector.h"
-#include "PCGUtilsSettingsBase.h"
 
 #include "Data/PCGBasePointData.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
@@ -18,11 +17,9 @@
 
 namespace PCGVoxelCompareSelectorPrivate
 {
-	FText Title(EPCGVoxelCompareSelectorMode Mode)
+	FText Title()
 	{
-		return Mode == EPCGVoxelCompareSelectorMode::Bool
-			? LOCTEXT("BoolTitle", "Voxel | Select | Bool Compare")
-			: LOCTEXT("NumericTitle", "Voxel | Select | Numeric Compare");
+		return LOCTEXT("Title", "Voxel | Select | Attribute Compare");
 	}
 
 	/** One answer per point of the grid's source data, worked out once; a cell answers as its point does. */
@@ -44,7 +41,7 @@ namespace PCGVoxelCompareSelectorPrivate
 TSharedPtr<FPCGVoxelSelectorOperation> UPCGVoxelCompareSelectorData::CreateOperation(FPCGContext* Context, const FPCGVoxelGrid& Grid) const
 {
 	using namespace PCGVoxelCompareSelectorPrivate;
-	const FText NodeTitle = Title(Mode);
+	const FText NodeTitle = Title();
 
 	const UPCGBasePointData* Points = Grid.SourcePoints;
 	if (!Points)
@@ -142,38 +139,17 @@ FLinearColor UPCGVoxelCompareSelectorSettings::GetNodeTitleColor() const
 
 FText UPCGVoxelCompareSelectorSettings::GetUndecoratedNodeTitle() const
 {
-	return PCGVoxelCompareSelectorPrivate::Title(Mode);
+	return PCGVoxelCompareSelectorPrivate::Title();
 }
 
 FText UPCGVoxelCompareSelectorSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("Tooltip",
-		"Selects the cells of a voxel set by a point attribute: a number compared with Value (Numeric Compare), or true / "
-		"false (Bool Compare). The attribute is read from the voxel set of the node this selector is wired into, when that "
+		"Selects the cells of a voxel set by a point attribute: a number compared with Value, or true / "
+		"false, chosen by Mode. The attribute is read from the voxel set of the node this selector is wired into, when that "
 		"node runs, so the attributes Voxel | Properties writes (OpenSideCount, IsSurrounded, Depth, ...) filter cells "
 		"directly. Every cell of a chunk has its point's value. An empty cell has no value and is not selected unless "
 		"Select Empty Cells is on. It is an error when the voxel set does not have the attribute.");
-}
-
-TArray<FPCGPreConfiguredSettingsInfo> UPCGVoxelCompareSelectorSettings::GetPreconfiguredInfo() const
-{
-	return PCGUtilsPaletteSearch::WithClassKeywords(this, {
-		FPCGPreConfiguredSettingsInfo(0, PCGVoxelCompareSelectorPrivate::Title(EPCGVoxelCompareSelectorMode::Numeric)),
-		FPCGPreConfiguredSettingsInfo(1, PCGVoxelCompareSelectorPrivate::Title(EPCGVoxelCompareSelectorMode::Bool)),
-	});
-}
-
-void UPCGVoxelCompareSelectorSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
-{
-	if (PreconfiguredInfo.PreconfiguredIndex == 1)
-	{
-		Mode = EPCGVoxelCompareSelectorMode::Bool;
-		Attribute.SetAttributeName(TEXT("IsSurrounded"));
-	}
-	else
-	{
-		Mode = EPCGVoxelCompareSelectorMode::Numeric;
-	}
 }
 #endif
 
@@ -200,7 +176,7 @@ const FPCGDataTypeBaseId& UPCGVoxelCompareSelectorSettings::GetFactoryTypeId() c
 UPCGUtilsFactoryData* UPCGVoxelCompareSelectorSettings::CreateFactoryBase(FPCGContext* InContext) const
 {
 	check(InContext);
-	const FText NodeTitle = PCGVoxelCompareSelectorPrivate::Title(Mode);
+	const FText NodeTitle = PCGVoxelCompareSelectorPrivate::Title();
 	if (Mode == EPCGVoxelCompareSelectorMode::Numeric && !FMath::IsFinite(Value))
 	{
 		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ValueNotFinite", "{0}: Value is not a finite number."), NodeTitle), InContext);

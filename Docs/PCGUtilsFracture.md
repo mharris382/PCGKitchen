@@ -385,8 +385,8 @@ deterministic seed and selects either a percentage or an exact count from Pieces
 `Grout` selects the pieces a fracture marked as grout (see *Grout is part of the bone*). Invert Selection gives the
 other pieces.
 
-`By Numeric Attribute` and `By Bool Attribute` (one node, two palette entries) compare a Bones attribute of each piece
-with a constant or with another attribute. **Operand A** is the attribute, **Comparison** the test, **Operand B** the
+`Attribute Compare` compares a Bones attribute of each piece with a constant or with another attribute. **Type** says
+whether it is a number or a Boolean. **Operand A** is the attribute, **Comparison** the test, **Operand B** the
 constant or attribute; numbers also have **Tolerance** for Nearly Equal. `@Data.Name` reads one value for the whole
 collection. A missing attribute or the wrong type is an error naming the operand, the attribute and its type. Only pieces
 are tested.

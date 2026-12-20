@@ -14,8 +14,6 @@
 
 namespace
 {
-	constexpr int32 PreconfiguredByNumericAttribute = 0;
-	constexpr int32 PreconfiguredByBoolAttribute = 1;
 
 	/** Reads both operands for every bone and keeps the pieces Passes accepts. Type is the shorthand of the operand type. */
 	template <typename TShorthand, typename TValue, typename TPasses>
@@ -51,8 +49,7 @@ bool UPCGGeometryCollectionSelectByAttributeFactoryData::Evaluate(
 {
 	OutSelection.InitializeFromCollection(InEvaluationContext.Collection, false);
 
-	const FText Title = Type == EPCGGeometryCollectionAttributeCompareType::Boolean
-		? LOCTEXT("BoolTitle", "GC | Select | By Bool Attribute") : LOCTEXT("NumericTitle", "GC | Select | By Numeric Attribute");
+	const FText Title = LOCTEXT("Title", "GC | Select | Attribute Compare");
 	TArray<int32> Pieces;
 	FText Error;
 	bool bRead = false;
@@ -124,8 +121,7 @@ UPCGGeometryCollectionSelectByAttributeSettings::UPCGGeometryCollectionSelectByA
 #if WITH_EDITOR
 FText UPCGGeometryCollectionSelectByAttributeSettings::GetUndecoratedNodeTitle() const
 {
-	return Type == EPCGGeometryCollectionAttributeCompareType::Boolean
-		? LOCTEXT("BoolTitle", "GC | Select | By Bool Attribute") : LOCTEXT("NumericTitle", "GC | Select | By Numeric Attribute");
+	return LOCTEXT("Title", "GC | Select | Attribute Compare");
 }
 
 FText UPCGGeometryCollectionSelectByAttributeSettings::GetNodeTooltipText() const
@@ -147,26 +143,6 @@ FString UPCGGeometryCollectionSelectByAttributeSettings::GetAdditionalTitleInfor
 	}
 	const FString B = OperandB.IsAttribute() ? OperandB.Attribute.ToString() : FString::SanitizeFloat(OperandB.Constant, 0);
 	return FString::Printf(TEXT("%s %s %s"), *A, PCGUtilsComparison::GetOperator(Comparison), *B);
-}
-
-TArray<FPCGPreConfiguredSettingsInfo> UPCGGeometryCollectionSelectByAttributeSettings::GetPreconfiguredInfo() const
-{
-	return PCGUtilsPaletteSearch::WithClassKeywords(this, {
-		FPCGPreConfiguredSettingsInfo(PreconfiguredByNumericAttribute, LOCTEXT("NumericTitle", "GC | Select | By Numeric Attribute")),
-		FPCGPreConfiguredSettingsInfo(PreconfiguredByBoolAttribute, LOCTEXT("BoolTitle", "GC | Select | By Bool Attribute")),
-	});
-}
-
-void UPCGGeometryCollectionSelectByAttributeSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
-{
-	switch (PreconfiguredInfo.PreconfiguredIndex)
-	{
-	case PreconfiguredByNumericAttribute: Type = EPCGGeometryCollectionAttributeCompareType::Numeric; break;
-	case PreconfiguredByBoolAttribute: Type = EPCGGeometryCollectionAttributeCompareType::Boolean; break;
-	default:
-		ensureMsgf(false, TEXT("Unknown GC Select By Attribute preconfiguration index: %d"), PreconfiguredInfo.PreconfiguredIndex);
-		break;
-	}
 }
 #endif
 

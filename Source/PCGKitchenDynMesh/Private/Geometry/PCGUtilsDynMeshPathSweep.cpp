@@ -213,23 +213,24 @@ namespace PCGUtilsDynMeshPathSweep
 			OutInfo.CrossMin = FVector2D(Bounds.Min.Y, Bounds.Min.Z);
 			OutInfo.CrossMax = FVector2D(Bounds.Max.Y, Bounds.Max.Z);
 			const double Length = OutInfo.MaxX - OutInfo.MinX;
-			if (Length <= FMath::Max(2.0 * Options.PlaneTolerance, UE_KINDA_SMALL_NUMBER))
+			if (Length <= UE_KINDA_SMALL_NUMBER)
 			{
 				OutError = FText::Format(LOCTEXT("NoLength",
-					"the mesh for segment {0} is {1} long on its forward axis; it must be longer than twice Plane Tolerance ({2})"),
-					FText::AsNumber(Segment), FText::AsNumber(Length), FText::AsNumber(2.0 * Options.PlaneTolerance));
+					"the mesh for segment {0} is flat on its forward axis ({1} long), so it cannot be stretched along the path"),
+					FText::AsNumber(Segment), FText::AsNumber(Length));
 				return false;
 			}
+			const double PlaneTolerance = FMath::Min(Options.PlaneTolerance, 0.05 * Length);
 
 			OutInfo.Side.SetNumZeroed(Mesh.MaxVertexID());
 			for (const int32 VertexID : Mesh.VertexIndicesItr())
 			{
 				const double X = ToForwardSpace(Mesh.GetVertex(VertexID), Options.ForwardAxis).X;
-				if (X - OutInfo.MinX <= Options.PlaneTolerance)
+				if (X - OutInfo.MinX <= PlaneTolerance)
 				{
 					OutInfo.Side[VertexID] = 1;
 				}
-				else if (OutInfo.MaxX - X <= Options.PlaneTolerance)
+				else if (OutInfo.MaxX - X <= PlaneTolerance)
 				{
 					OutInfo.Side[VertexID] = 2;
 				}
@@ -267,7 +268,7 @@ namespace PCGUtilsDynMeshPathSweep
 		bool PathSweepMatchSeam(TConstArrayView<FPathSweepRingVertex> BackRing, TConstArrayView<FPathSweepRingVertex> FrontRing,
 			double Tolerance, TArray<FPathSweepSeamGroup>& OutGroups, int32& OutBackPositions, int32& OutFrontPositions)
 		{
-			const double ToleranceSquared = FMath::Square(FMath::Max(Tolerance, UE_KINDA_SMALL_NUMBER));
+			const double ToleranceSquared = FMath::Square(FMath::Max(Tolerance, UE_DOUBLE_SMALL_NUMBER));
 			auto FindGroup = [&OutGroups, ToleranceSquared](const FVector2D& Offset) -> FPathSweepSeamGroup&
 			{
 				for (FPathSweepSeamGroup& Group : OutGroups)
@@ -401,6 +402,65 @@ namespace PCGUtilsDynMeshPathSweep
 			Path.Points[Index].LeaveTangent = Tangent;
 		}
 		Path.bTangentsDerived = true;
+	}
+
+	int32 MergeClosePoints(FPath& Path, double PlaneTolerance)
+	{
+		const int32 Num = Path.Points.Num();
+		if (Num < 2)
+		{
+			return 0;
+		}
+		double PathLength = 0.0;
+		for (int32 Segment = 0; Segment < Path.NumSegments(); ++Segment)
+		{
+			PathLength += FVector::Distance(Path.Points[Segment].Position, Path.Points[(Segment + 1) % Num].Position);
+		}
+		// The floor is what a mesh can be stretched over at all.
+		const double Distance = FMath::Max(FMath::Min(2.0 * PlaneTolerance, 0.01 * PathLength), 2.0 * UE_KINDA_SMALL_NUMBER);
+
+		TArray<FPathPoint> Kept;
+		TArray<int32> SourceIndices;
+		for (int32 Index = 0; Index < Num; ++Index)
+		{
+			const FPathPoint& Point = Path.Points[Index];
+			if (Kept.IsEmpty() || FVector::Distance(Kept.Last().Position, Point.Position) > Distance)
+			{
+				Kept.Add(Point);
+				SourceIndices.Add(Path.GetSourceIndex(Index));
+			}
+			else if (Index == Num - 1 && !Path.bClosed && Kept.Num() > 1)
+			{
+				// An open path still ends exactly where it did.
+				const FVector Arrive = Kept.Last().ArriveTangent;
+				Kept.Last() = Point;
+				Kept.Last().ArriveTangent = Arrive;
+				SourceIndices.Last() = Path.GetSourceIndex(Index);
+			}
+			else
+			{
+				Kept.Last().LeaveTangent = Point.LeaveTangent;
+			}
+		}
+		// Round the seam of a closed path the run ends at point 0, which stays.
+		while (Path.bClosed && Kept.Num() > 1 && FVector::Distance(Kept.Last().Position, Kept[0].Position) <= Distance)
+		{
+			Kept[0].ArriveTangent = Kept.Last().ArriveTangent;
+			Kept.Pop();
+			SourceIndices.Pop();
+		}
+
+		const int32 NumMerged = Num - Kept.Num();
+		if (NumMerged > 0)
+		{
+			Path.Points = MoveTemp(Kept);
+			Path.SourceIndices = MoveTemp(SourceIndices);
+			if (Path.bTangentsDerived)
+			{
+				DeriveTangents(Path);
+			}
+		}
+		return NumMerged;
 	}
 
 	bool UsesMitre(const FSweepOptions& Options)
@@ -887,20 +947,21 @@ namespace PCGUtilsDynMeshPathSweep
 		FrontRings.SetNum(NumSegments);
 		BackRings.SetNum(NumSegments);
 		bool bAttributesMatched = false;
+		double SectionSize = 0.0;
 
 		for (int32 Segment = 0; Segment < NumSegments; ++Segment)
 		{
 			const FDynamicMesh3* Source = GetSegmentSource(Segment);
 			if (!Source)
 			{
-				OutError = FText::Format(LOCTEXT("NoSource", "no mesh was given for segment {0}"), FText::AsNumber(Segment));
+				OutError = FText::Format(LOCTEXT("NoSource", "no mesh was given for segment {0}"), FText::AsNumber(Path.GetSourceIndex(Segment)));
 				return false;
 			}
 			FPathSweepSourceInfo* Info = Infos.Find(Source);
 			if (!Info)
 			{
 				FPathSweepSourceInfo NewInfo;
-				if (!PathSweepAnalyseSource(*Source, Options, Segment, NewInfo, OutError))
+				if (!PathSweepAnalyseSource(*Source, Options, Path.GetSourceIndex(Segment), NewInfo, OutError))
 				{
 					return false;
 				}
@@ -908,6 +969,7 @@ namespace PCGUtilsDynMeshPathSweep
 			}
 			const double Length = Info->MaxX - Info->MinX;
 			const FVector2D SectionScale = PathSweepSectionScale(Options, Info->CrossMin, Info->CrossMax);
+			SectionSize = FMath::Max(SectionSize, ((Info->CrossMax - Info->CrossMin) * SectionScale).GetAbsMax());
 
 			// Interior faces go; the two open ends keep theirs as caps when Cap Ends is on.
 			const bool bKeepFront = Segment == 0 && !Path.bClosed && Options.bCapEnds;
@@ -993,12 +1055,13 @@ namespace PCGUtilsDynMeshPathSweep
 
 		// Weld each segment's back ring to the next segment's front ring.
 		TArray<PCGUtilsMeshWeld::FCluster> Clusters;
+		const double SeamTolerance = FMath::Min(FMath::Max(Options.PlaneTolerance, UE_KINDA_SMALL_NUMBER), 0.02 * SectionSize);
 		const int32 NumSeams = Path.bClosed ? NumSegments : NumSegments - 1;
 		for (int32 Seam = 0; Seam < NumSeams; ++Seam)
 		{
 			TArray<FPathSweepSeamGroup> Groups;
 			int32 BackPositions = 0, FrontPositions = 0;
-			if (!PathSweepMatchSeam(BackRings[Seam], FrontRings[(Seam + 1) % NumSegments], Options.PlaneTolerance,
+			if (!PathSweepMatchSeam(BackRings[Seam], FrontRings[(Seam + 1) % NumSegments], SeamTolerance,
 				Groups, BackPositions, FrontPositions))
 			{
 				if (OutResult.MismatchedSeams++ == 0)

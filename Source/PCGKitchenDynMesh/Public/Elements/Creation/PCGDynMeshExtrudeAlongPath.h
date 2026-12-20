@@ -311,7 +311,11 @@ public:
 
 	/**
 	 * How close to the mesh's bounds min / max plane (forward axis) a vertex must be to count as front / back, and how
-	 * close two seam vertices must be to be welded as a pair. Mesh units.
+	 * close two seam vertices must be to be welded as a pair. Mesh units. This is the most it can be: a small mesh uses
+	 * less (5% of its length, 2% of the cross-section's size).
+	 *
+	 * Path points closer together than twice this are merged before the sweep (never more than 1% of the path's length,
+	 * so a small path keeps its shape), so duplicate or very close points need no clean-up first.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Mesh",
 		meta = (PCG_Overridable, ClampMin = "0.0", EditCondition = "Source == EPCGUtilsDynMeshExtrudeAlongPathSource::Mesh", EditConditionHides))
@@ -386,8 +390,8 @@ public:
 	bool bWriteMeshID = true;
 
 	/**
-	 * Don't log this node's warnings: clamped mitre corners, seams merged by nearest position, and Cap Ends on an
-	 * open profile. The mesh is built the same either way. Errors (a path or profile that can't be used) are still logged.
+	 * Don't log this node's warnings: clamped mitre corners, seams merged by nearest position, paths with no length, and
+	 * Cap Ends on an open profile. The mesh is built the same either way. Errors (a path or profile that can't be used) are still logged.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Advanced", AdvancedDisplay, meta = (PCG_Overridable))
 	bool bSuppressWarnings = false;

@@ -50,6 +50,10 @@ namespace PCGUtilsDynMeshPathSweep
 		 * attributes. Only derived tangents are made sharp at corners (see FSweepOptions::SharpAngleThreshold).
 		 */
 		bool bTangentsDerived = false;
+		/** Set by MergeClosePoints: each point's index in the path it was given, for messages and per-point data. Empty: the same. */
+		TArray<int32> SourceIndices;
+
+		int32 GetSourceIndex(int32 Index) const { return SourceIndices.IsValidIndex(Index) ? SourceIndices[Index] : Index; }
 
 		/** Segments between consecutive points, plus the closing one when closed. */
 		int32 NumSegments() const { return Points.Num() < 2 ? 0 : (bClosed ? Points.Num() : Points.Num() - 1); }
@@ -132,6 +136,8 @@ namespace PCGUtilsDynMeshPathSweep
 		/**
 		 * How close to the bounds min / max plane of the forward axis a vertex must be to count as front / back. Also
 		 * how close two seam vertices must be (in the fitted cross-section) to count as one point when seams are matched.
+		 * An upper limit: small meshes use less, 5% of the mesh's length and 2% of the cross-section's size, so that
+		 * the front and back, and the vertices of a thin ring, are never taken for one another.
 		 */
 		double PlaneTolerance = 0.1;
 	};
@@ -173,6 +179,14 @@ namespace PCGUtilsDynMeshPathSweep
 
 	/** Fills ArriveTangent and LeaveTangent from the neighbours (Catmull-Rom, the spline's auto tangent). Sets bTangentsDerived. */
 	PCGKITCHENDYNMESH_API void DeriveTangents(FPath& Path);
+
+	/**
+	 * Merges runs of points closer together than PlaneTolerance allows a mesh to be stretched over: twice the tolerance,
+	 * but never more than 1% of the path's length, so a small path keeps its shape. The first point of a run stays, or
+	 * the path's last point at an open end, with the tangent arriving at the run and the one leaving it; derived tangents
+	 * are derived again. Returns how many points went. A path with no length is left with one point.
+	 */
+	PCGKITCHENDYNMESH_API int32 MergeClosePoints(FPath& Path, double PlaneTolerance);
 
 	/** One corner's mitre: the stretch axis (unit, square to the bisector, in the cross-section plane) and its scale. */
 	struct FCornerMitre
