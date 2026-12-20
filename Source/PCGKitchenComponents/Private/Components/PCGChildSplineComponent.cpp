@@ -3,6 +3,7 @@
 #include "Components/SplineComponent.h"
 #include "GameFramework/Actor.h"
 #include "PCGUtilsHelpers.h"
+#include "Templates/Greater.h"
 
 namespace
 {
