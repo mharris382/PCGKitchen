@@ -26,7 +26,20 @@ enum class EPCGGeometryCollectionSizeMeasure : uint8
 	Volume UMETA(DisplayName="Volume"),
 
 	/** Area of the piece's own faces, in cm2. Surface Faces chooses which faces count. */
-	SurfaceArea UMETA(DisplayName="Surface Area")
+	SurfaceArea UMETA(DisplayName="Surface Area"),
+
+	/**
+	 * How thick the piece is on average, in cm: twice its volume over its surface area. Close to the real thickness for a
+	 * flat piece, about half of it for a long thin one and a third of the side for a cube.
+	 */
+	Thickness UMETA(DisplayName="Thickness"),
+
+	/**
+	 * How compact the piece is, from 0 (a sliver) to 1 (a ball), whatever its size: the surface area of a ball with the
+	 * same volume over the piece's own. A cube is 0.81, a plate ten times wider than thick 0.43. Surface noise adds area,
+	 * so a noisy cut reads lower.
+	 */
+	Roundness UMETA(DisplayName="Roundness")
 };
 
 /** Which of a piece's faces Surface Area adds up. */
@@ -57,7 +70,13 @@ enum class EPCGGeometryCollectionSizeMode : uint8
 	AtLeast UMETA(DisplayName="At Least"),
 
 	/** Every piece whose measure is at most Threshold. */
-	AtMost UMETA(DisplayName="At Most")
+	AtMost UMETA(DisplayName="At Most"),
+
+	/** The Percent of the pieces with the smallest measure. */
+	SmallestPercent UMETA(DisplayName="Smallest Percent"),
+
+	/** The Percent of the pieces with the largest measure. */
+	LargestPercent UMETA(DisplayName="Largest Percent")
 };
 
 namespace PCGUtilsGeometryCollectionSize
@@ -73,6 +92,9 @@ namespace PCGUtilsGeometryCollectionSize
 		const FTransform& InBoneToCollection,
 		EPCGGeometryCollectionSizeMeasure InMeasure,
 		EPCGGeometryCollectionSizeSurfaceFaces InSurfaceFaces);
+
+	/** How many of InNumPieces a percentage keeps: rounded up, so anything above 0 keeps at least one. */
+	PCGKITCHENGEOMETRYCOLLECTION_API int32 CountForPercent(int32 InNumPieces, double InPercent);
 }
 
 /** Selects pieces by a measured size: the largest or smallest few, or everything past a threshold. */
@@ -98,6 +120,9 @@ public:
 	UPROPERTY()
 	double Threshold = 100.0;
 
+	UPROPERTY()
+	double Percent = 1.0;
+
 	virtual bool Evaluate(
 		const FPCGUtilsGeometryCollectionSelectionEvaluationContext& InEvaluationContext,
 		FPCGContext* InContext,
@@ -116,11 +141,12 @@ protected:
  *
  * Largest and Smallest rank the pieces and keep a fixed number, so the same node works on any mesh without
  * retuning a threshold: "the one piece with the largest bounds" is the grout of a brick wall whatever the wall's
- * size. At Least and At Most compare against a constant instead. Only pieces are measured; lift the result to
+ * size. Smallest Percent and Largest Percent keep a share of the pieces instead of a number. At Least and At Most
+ * compare against a constant instead. The palette entry GC | Select | Slivers is this node set to Roundness At Most 0.5. Only pieces are measured; lift the result to
  * clusters with the hierarchy selectors.
  */
 UCLASS(BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|Fracture|Selections",
-	meta=(Keywords="Geometry Collection GC Size Physical Trait Bounds Bounding Box Volume Surface Area Largest Smallest Biggest Threshold Pieces Bones"))
+	meta=(Keywords="Geometry Collection GC Size Physical Trait Bounds Bounding Box Volume Surface Area Largest Smallest Biggest Threshold Percent Percentile Pieces Bones Sliver Slivers Thin Thickness Flat Needle Roundness Sphericity Tiny Small"))
 class PCGKITCHENGEOMETRYCOLLECTION_API UPCGGeometryCollectionSelectBySizeSettings
 	: public UPCGUtilsGeometryCollectionSelectionFactoryProviderSettings
 {
@@ -132,6 +158,10 @@ public:
 	virtual FText GetUndecoratedNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FString GetAdditionalTitleInformation() const override;
+	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
+	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
+	virtual bool GroupPreconfiguredSettings() const override { return false; }
+	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo) override;
 #endif
 
 	/** What each piece is measured by. */
@@ -144,7 +174,7 @@ public:
 			EditCondition="Measure == EPCGGeometryCollectionSizeMeasure::SurfaceArea", EditConditionHides))
 	EPCGGeometryCollectionSizeSurfaceFaces SurfaceFaces = EPCGGeometryCollectionSizeSurfaceFaces::All;
 
-	/** Rank the pieces and keep a fixed number, or compare each one against a constant. */
+	/** Rank the pieces and keep a fixed number or a percentage, or compare each one against a constant. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	EPCGGeometryCollectionSizeMode Mode = EPCGGeometryCollectionSizeMode::Largest;
 
@@ -155,7 +185,17 @@ public:
 			EditConditionHides))
 	int32 Count = 1;
 
-	/** The value each piece's measure is compared against, in the measure's own unit (cm, cm2 or cm3). */
+	/**
+	 * The share of all pieces to keep, 0 to 100. Rounded up to whole pieces, so anything above 0 keeps at least one:
+	 * 0.1 of 2000 pieces is the 2 smallest, 0.1 of 50 is 1.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
+		meta=(PCG_Overridable, ClampMin="0", ClampMax="100", Units="Percent",
+			EditCondition="Mode == EPCGGeometryCollectionSizeMode::SmallestPercent || Mode == EPCGGeometryCollectionSizeMode::LargestPercent",
+			EditConditionHides))
+	double Percent = 1.0;
+
+	/** The value each piece's measure is compared against, in the measure's own unit (cm, cm2 or cm3; none for Roundness). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
 		meta=(PCG_Overridable,
 			EditCondition="Mode == EPCGGeometryCollectionSizeMode::AtLeast || Mode == EPCGGeometryCollectionSizeMode::AtMost",

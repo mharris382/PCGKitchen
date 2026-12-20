@@ -76,6 +76,7 @@ subcategories. Titles retain the `GC | ` search prefix, so searching `GC` return
 | **GC \| Set Materials** | `GC`, `Selection` (optional) | `GC` |
 | **GC \| Separate Selection** | `GC`, `Selection` | `Selected`, `Unselected` |
 | **GC \| Prune** | `GC`, `Selection` | `GC` |
+| **GC \| Merge Into Neighbors** | `GC`, `Selection` | `GC` |
 | **GC \| To DynMesh** (compact) | `GC` | `DynMesh` (one, or one per piece) |
 
 Plus the selector family, which builds a `Selection` without ever touching the collection itself:
@@ -90,9 +91,9 @@ Plus the selector family, which builds a `Selection` without ever touching the c
 | **GC \| Select \| By Mesh Predicate (Any / All)** | `Selector` (DynMesh) | `Selection` |
 | **GC \| Select \| With Exterior / With Interior** | *(none)* | `Selection` |
 | **GC \| Select \| Random** | *(none)* | `Selection` |
-| **GC \| Select \| By Size** | *(none)* | `Selection` |
+| **GC \| Select \| By Size / Slivers** | *(none)* | `Selection` |
 
-In the palette the selectors that start a selection (By Size, Random, With Exterior / Interior, By Mesh Predicate,
+In the palette the selectors that start a selection (By Size, Slivers, Random, With Exterior / Interior, By Mesh Predicate,
 Bones From Points, AND / OR / NOT) sit under `PCGKitchen > GC > Selection`. The ones about the cluster hierarchy
 (Pieces, Clusters, Root Bones, Bones At Level, Parent, Children, Siblings, Ancestors, Descendants, To Pieces,
 To Clusters, To Level, Same Level, Contact) sit one level down, under `Selection > Hierarchy`. All Bones, No Bones
@@ -393,10 +394,17 @@ are tested.
 
 `By Size` selects pieces by how big they are. **Measure** is Bounds Size (the bounding box diagonal), Bounds
 Volume, Bounds Area, Volume (enclosed by the piece's own faces) or Surface Area; for Surface Area, **Surface
-Faces** chooses Exterior And Interior, Exterior only, or Interior only. **Mode** is Largest or Smallest, which
-rank the pieces and keep **Count** of them, or At Least / At Most, which compare each piece against **Threshold**.
+Faces** chooses Exterior And Interior, Exterior only, or Interior only. Two more measures find thin
+pieces: **Thickness** (twice the volume over the surface area, in cm: close to the real thickness of a flat piece) and
+**Roundness** (0 for a sliver to 1 for a ball, whatever the size; a cube is 0.81, a 10:10:1 plate 0.43). **Mode** is
+Largest or Smallest, which rank the pieces and keep **Count** of them; Largest Percent or Smallest Percent, which keep
+**Percent** of all the pieces, rounded up so that anything above 0 keeps at least one; or At Least / At Most, which compare each piece against **Threshold**.
 Ranking needs no retuning between meshes. To find grout, use `Grout` instead. Bounds measures use each piece's own box, so turning a piece does not change them. Equal pieces
 are kept in bone order. Invert Selection gives the other pieces, never clusters.
+
+`Slivers` is By Size set to Roundness At Most 0.5, which takes flat pieces thinner than about a seventh of their width
+and long needles of any size. Raise Threshold to catch more. Noise on the cut faces adds area and lowers Roundness, so
+with strong noise a lower Threshold is needed.
 
 **Decorators** take a selection and return another. Parent, Children, Siblings, Ancestors and Descendants walk
 the tree; `Selection To Pieces` resolves anything down to the pieces that make up its shape; `Selection To
@@ -446,6 +454,19 @@ load and run exactly as before and are not upgraded automatically. XOR is `AND(O
 `GC | Separate Selection` resolves one selector once, expands selected clusters to their pieces, and outputs two
 independent collections: the selected piece branches and their complement. Use it when both halves must continue
 through the graph; use `GC | Prune` when only one side is needed.
+
+`GC | Merge Into Neighbors` joins each selected piece to a piece it touches, so the small or thin leftovers of a Voronoi
+fracture disappear without leaving a hole (Prune deletes them instead). The usual chain is `GC | Fracture`, then this
+node with `GC | Select | Slivers` or `By Size` (Smallest Percent) on its Selection.
+
+- **Neighbor** chooses which touching piece: Largest Contact Area (default), Largest Piece or Nearest Center.
+- **Same Parent Only** (on) merges only under the same parent bone, so a sliver of one brick never joins the next brick.
+- **Weld Pieces** (on) removes the cut between the joined pieces, making one solid. Off, its faces stay inside.
+- Slivers next to each other all end up in a piece that was not selected, as long as their group touches one.
+- A piece that touches nothing it may merge into is kept, with a warning that says how many. Pieces moved apart
+  (Explode, Transform Bones) no longer touch, so merge before moving.
+- Materials, interior faces and named PolyGroup layers are kept. The joined piece keeps the bone attributes of the piece
+  merged into. An empty selection passes the collection through unchanged.
 
 `GC | Fracture` can expose an opt-in **Result** selector containing every bone created by its operation sequence
 (**Output Result Selector**, under the **Selections** header). The pin is hidden while disabled. Result membership is stored by stable Bone ID and tied to the output GC lineage,

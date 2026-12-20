@@ -6,6 +6,7 @@
 #include "FunctionLibraries/PCGUtilsGeometryCollectionHierarchy.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "PCGContext.h"
+#include "PCGUtilsSettingsBase.h"
 #include "Serialization/ArchiveCrc32.h"
 
 #define LOCTEXT_NAMESPACE "PCGGCSelectBySize"
@@ -48,6 +49,17 @@ namespace
 		}
 		return FMath::Abs(SignedVolume) / 6.0;
 	}
+
+	/** Surface area of a ball holding InVolume. */
+	double BallArea(double InVolume)
+	{
+		return FMath::Pow(UE_DOUBLE_PI, 1.0 / 3.0) * FMath::Pow(6.0 * InVolume, 2.0 / 3.0);
+	}
+
+	/** Palette entries. Append only, never reorder. */
+	constexpr int32 PreconfiguredBySize = 0;
+	constexpr int32 PreconfiguredSlivers = 1;
+	constexpr double SliverRoundness = 0.5;
 
 	FString MeasureLabel(EPCGGeometryCollectionSizeMeasure InMeasure)
 	{
@@ -118,9 +130,29 @@ double PCGUtilsGeometryCollectionSize::MeasureBone(
 		}
 	}
 
+	case EPCGGeometryCollectionSizeMeasure::Thickness:
+	case EPCGGeometryCollectionSizeMeasure::Roundness:
+	{
+		const double Area =
+			PCGUtilsGeometryCollectionHelpers::GetBoneSurfaceInfo(InCollection, InBoneIndex, InBoneToCollection).TotalArea();
+		if (Area <= UE_DOUBLE_SMALL_NUMBER)
+		{
+			return 0.0;
+		}
+		const double Volume = ComputeBoneEnclosedVolume(InCollection, GeometryIndex, InBoneToCollection);
+		return InMeasure == EPCGGeometryCollectionSizeMeasure::Thickness ? 2.0 * Volume / Area : BallArea(Volume) / Area;
+	}
+
 	default:
 		return 0.0;
 	}
+}
+
+int32 PCGUtilsGeometryCollectionSize::CountForPercent(int32 InNumPieces, double InPercent)
+{
+	// The small allowance keeps an exact share exact: 10% of 30 is 3, not 4.
+	const double Share = FMath::Clamp(InPercent, 0.0, 100.0) / 100.0 * InNumPieces;
+	return FMath::Clamp(FMath::CeilToInt32(Share - 1.e-9 * InNumPieces), 0, InNumPieces);
 }
 
 bool UPCGGeometryCollectionSelectBySizeFactoryData::Evaluate(
@@ -156,9 +188,14 @@ bool UPCGGeometryCollectionSelectBySizeFactoryData::Evaluate(
 	{
 	case EPCGGeometryCollectionSizeMode::Largest:
 	case EPCGGeometryCollectionSizeMode::Smallest:
+	case EPCGGeometryCollectionSizeMode::LargestPercent:
+	case EPCGGeometryCollectionSizeMode::SmallestPercent:
 	{
 		// Bone order breaks ties, so equal pieces give the same answer every run.
-		const bool bLargest = Mode == EPCGGeometryCollectionSizeMode::Largest;
+		const bool bLargest = Mode == EPCGGeometryCollectionSizeMode::Largest
+			|| Mode == EPCGGeometryCollectionSizeMode::LargestPercent;
+		const bool bPercent = Mode == EPCGGeometryCollectionSizeMode::LargestPercent
+			|| Mode == EPCGGeometryCollectionSizeMode::SmallestPercent;
 		Measured.Sort([bLargest](const FMeasuredPiece& A, const FMeasuredPiece& B)
 		{
 			if (A.Value != B.Value)
@@ -167,7 +204,8 @@ bool UPCGGeometryCollectionSelectBySizeFactoryData::Evaluate(
 			}
 			return A.Bone < B.Bone;
 		});
-		const int32 NumKept = FMath::Clamp(Count, 0, Measured.Num());
+		const int32 NumKept = bPercent ? PCGUtilsGeometryCollectionSize::CountForPercent(Measured.Num(), Percent)
+			: FMath::Clamp(Count, 0, Measured.Num());
 		for (int32 Index = 0; Index < NumKept; ++Index)
 		{
 			Matches.Add(Measured[Index].Bone);
@@ -221,22 +259,45 @@ void UPCGGeometryCollectionSelectBySizeFactoryData::AddToCrc(FArchiveCrc32& Ar, 
 		uint8 LocalMode = static_cast<uint8>(Mode);
 		int32 LocalCount = Count;
 		double LocalThreshold = Threshold;
-		Ar << LocalMeasure << LocalSurfaceFaces << LocalMode << LocalCount << LocalThreshold;
+		double LocalPercent = Percent;
+		Ar << LocalMeasure << LocalSurfaceFaces << LocalMode << LocalCount << LocalThreshold << LocalPercent;
 	}
 }
 
 #if WITH_EDITOR
 FText UPCGGeometryCollectionSelectBySizeSettings::GetUndecoratedNodeTitle() const
 {
-	return LOCTEXT("Title", "GC | Select | By Size");
+	const bool bKeepsLow = Mode == EPCGGeometryCollectionSizeMode::AtMost || Mode == EPCGGeometryCollectionSizeMode::Smallest
+		|| Mode == EPCGGeometryCollectionSizeMode::SmallestPercent;
+	return Measure == EPCGGeometryCollectionSizeMeasure::Roundness && bKeepsLow
+		? LOCTEXT("SliversTitle", "GC | Select | Slivers") : LOCTEXT("Title", "GC | Select | By Size");
+}
+
+TArray<FPCGPreConfiguredSettingsInfo> UPCGGeometryCollectionSelectBySizeSettings::GetPreconfiguredInfo() const
+{
+	return PCGUtilsPaletteSearch::WithClassKeywords(this, {
+		FPCGPreConfiguredSettingsInfo(PreconfiguredBySize, LOCTEXT("Title", "GC | Select | By Size")),
+		FPCGPreConfiguredSettingsInfo(PreconfiguredSlivers, LOCTEXT("SliversTitle", "GC | Select | Slivers")),
+	});
+}
+
+void UPCGGeometryCollectionSelectBySizeSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
+{
+	if (PreconfiguredInfo.PreconfiguredIndex == PreconfiguredSlivers)
+	{
+		Measure = EPCGGeometryCollectionSizeMeasure::Roundness;
+		Mode = EPCGGeometryCollectionSizeMode::AtMost;
+		Threshold = SliverRoundness;
+	}
 }
 
 FText UPCGGeometryCollectionSelectBySizeSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("Tooltip",
 		"Selects GC pieces by a measured size: bounding box size, volume or area, enclosed volume, or surface area "
-		"(exterior, interior or both). Largest and Smallest keep a fixed number of pieces, so the node needs no "
-		"retuning between meshes; At Least and At Most compare each piece against a constant.");
+		"(exterior, interior or both), thickness, or roundness, which finds slivers of any size. Largest and Smallest "
+		"keep a fixed number or a percentage of the pieces, so the node needs no retuning between meshes; At Least and "
+		"At Most compare each piece against a constant.");
 }
 
 FString UPCGGeometryCollectionSelectBySizeSettings::GetAdditionalTitleInformation() const
@@ -255,6 +316,10 @@ FString UPCGGeometryCollectionSelectBySizeSettings::GetAdditionalTitleInformatio
 		return FString::Printf(TEXT("%d Largest %s"), Count, *MeasureText);
 	case EPCGGeometryCollectionSizeMode::Smallest:
 		return FString::Printf(TEXT("%d Smallest %s"), Count, *MeasureText);
+	case EPCGGeometryCollectionSizeMode::LargestPercent:
+		return FString::Printf(TEXT("%s%% Largest %s"), *FString::SanitizeFloat(Percent, 0), *MeasureText);
+	case EPCGGeometryCollectionSizeMode::SmallestPercent:
+		return FString::Printf(TEXT("%s%% Smallest %s"), *FString::SanitizeFloat(Percent, 0), *MeasureText);
 	case EPCGGeometryCollectionSizeMode::AtLeast:
 		return FString::Printf(TEXT("%s >= %s"), *MeasureText, *FString::SanitizeFloat(Threshold, 0));
 	case EPCGGeometryCollectionSizeMode::AtMost:
@@ -287,6 +352,7 @@ UPCGUtilsGeometryCollectionFactoryData* UPCGGeometryCollectionSelectBySizeSettin
 	Factory->Mode = Mode;
 	Factory->Count = Count;
 	Factory->Threshold = Threshold;
+	Factory->Percent = Percent;
 	return Super::CreateFactory(InContext, Factory);
 }
 

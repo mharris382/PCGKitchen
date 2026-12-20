@@ -228,7 +228,10 @@ Useful starting selectors include:
 - **GC | Select | With Interior:** pieces that contain fracture-generated surface.
 - **GC | Select | Random:** a deterministic percentage or count of pieces.
 - **GC | Select | By Size:** the largest or smallest few pieces, or every piece past a threshold, measured by
-  bounds size, bounds volume, bounds area, volume or surface area (exterior, interior or both).
+  bounds size, bounds volume, bounds area, volume or surface area (exterior, interior or both). Smallest Percent and
+  Largest Percent keep a share of the pieces instead of a number.
+- **GC | Select | Slivers:** thin pieces of any size. Connect it to **GC | Merge Into Neighbors** after a Voronoi
+  fracture to fold them into the pieces around them, or to **GC | Prune** to leave gaps.
 - **GC | Select | Bones At Level:** bones at one hierarchy depth.
 
 Selection modifiers accept another Selection and move or grow it:
