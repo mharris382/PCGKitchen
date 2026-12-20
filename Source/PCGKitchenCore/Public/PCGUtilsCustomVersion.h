@@ -232,6 +232,12 @@ struct PCGKITCHENCORE_API FPCGUtilsCustomVersion
 		 */
 		ModifierSplitPointData,
 
+		/**
+		 * DynMesh | Extrude Along Path keeps Width and Height in world centimetres on a scaled actor (2026-12-20). Nodes
+		 * saved before this load with Keep World Size off, which is what they did: the size was in the actor's own units.
+		 */
+		ExtrudeAlongPathWorldSize,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -26,6 +26,7 @@
 #include "Geometry/PCGUtilsDynMeshPathReader.h"
 #include "PCGContext.h"
 #include "PCGPin.h"
+#include "DynamicMesh/MeshTransforms.h"
 #include "PCGUtilsCustomVersion.h"
 #include "Selections/GeometrySelection.h"
 #include "UDynamicMesh.h"
@@ -333,6 +334,12 @@ void UPCGDynMeshExtrudeAlongPathSettings::Serialize(FArchive& Ar)
 	{
 		bRerunBuilderChain = true;
 	}
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
+		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&
+		Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::ExtrudeAlongPathWorldSize)
+	{
+		bKeepWorldSize = false;
+	}
 	Super::Serialize(Ar);
 }
 
@@ -615,8 +622,23 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 		}
 	}
 
-	const FTransform ActorTransform = PCGUtilsDynMeshSpaceHelpers::ResolveMeshActorTransform(
+	FTransform ActorTransform = PCGUtilsDynMeshSpaceHelpers::ResolveMeshActorTransform(
 		Context, nullptr, Settings->bConvertWorldToLocal);
+	// Keep World Size: sweep in the actor's frame without its scale, then take the scale out of the finished mesh. A size
+	// set in centimetres stays centimetres, and a non-uniform scale cannot squash the cross-section.
+	FVector WorldSizeScale = FVector::OneVector;
+	if (Settings->bKeepWorldSize && !ActorTransform.GetScale3D().Equals(FVector::OneVector))
+	{
+		WorldSizeScale = ActorTransform.GetScale3D();
+		if (FMath::IsNearlyZero(WorldSizeScale.X) || FMath::IsNearlyZero(WorldSizeScale.Y) || FMath::IsNearlyZero(WorldSizeScale.Z))
+		{
+			ExtrudeAlongPathError(Context, FText::Format(LOCTEXT("ZeroActorScale",
+				"Keep World Size is on and the PCG actor's scale is ({0}, {1}, {2}); a zero axis cannot be taken out of the mesh. Turn Keep World Size off or give the actor a scale."),
+				FText::AsNumber(WorldSizeScale.X), FText::AsNumber(WorldSizeScale.Y), FText::AsNumber(WorldSizeScale.Z)));
+			return true;
+		}
+		ActorTransform.SetScale3D(FVector::OneVector);
+	}
 
 	TArray<FName> ExcludedAttributes;
 	if (Settings->bWriteMeshID)
@@ -839,6 +861,11 @@ bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) c
 				"stretched by {3} only and is thinner than the legs there ({4} clamped corners on this path)."),
 				FText::AsNumber(PathIndex), FText::AsNumber(Path.GetSourceIndex(Result.FirstClampedPoint)), FText::AsNumber(Result.FirstClampedRatio),
 				FText::AsNumber(Settings->MitreLimit), FText::AsNumber(Result.ClampedCorners))), Context);
+		}
+
+		if (WorldSizeScale != FVector::OneVector)
+		{
+			MeshTransforms::Scale(Mesh, FVector3d::One() / FVector3d(WorldSizeScale), FVector3d::Zero(), /*bReverseOrientationIfNeeded=*/true);
 		}
 
 		if (Settings->bApplyPointColors)

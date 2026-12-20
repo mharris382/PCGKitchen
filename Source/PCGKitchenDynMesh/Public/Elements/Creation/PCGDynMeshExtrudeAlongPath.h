@@ -198,6 +198,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (PCG_Overridable))
 	bool bUsePointScale = true;
 
+	/**
+	 * With Convert To Local Space on, keep Width, Height and the shape's proportions in world centimetres when the PCG
+	 * actor is scaled: the sweep is built at world size and the actor's scale is then taken out of the mesh, so it looks
+	 * the same on a PCG Volume scaled 25 times as on an unscaled actor. Off, sizes are in the actor's own units and the
+	 * actor's scale stretches the cross-section (nodes saved before 2026-12-20 load with this off).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", AdvancedDisplay, meta = (PCG_Overridable))
+	bool bKeepWorldSize = true;
+
 	// ── Shape ─────────────────────────────────────────────────────────────────
 
 	/**
