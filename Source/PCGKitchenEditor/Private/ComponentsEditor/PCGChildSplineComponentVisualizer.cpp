@@ -23,7 +23,7 @@ namespace PCGChildSplineVisualizer
 		Result.Direction = View.GetViewDirection();
 		Result.Up = View.GetViewUp();
 		Result.bPerspective = View.IsPerspectiveProjection();
-		const double ScaledWidth = View.UnscaledViewRect.Width() * FMath::Abs(View.ViewMatrices.GetProjectionMatrix().M[0][0]);
+		const double ScaledWidth = View.UnscaledViewRect.Width() * FMath::Abs(View.ViewMatrices.GetViewToClip().M[0][0]);
 		Result.UnitsPerPixel = ScaledWidth > UE_SMALL_NUMBER ? 2.0 / ScaledWidth : 0.0;
 		return Result;
 	}
