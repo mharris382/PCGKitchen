@@ -10,7 +10,6 @@
 
 #include "PCGUtilsDynMeshNodeColor.h"
 #include "PCGUtilsSettingsBase.h"
-#include "Details/PCGUtilsFittingDetails.h"
 #include "PCGDynMeshRealizeBuilders.generated.h"
 
 namespace PCGDynMeshRealizeBuildersConstants
@@ -145,15 +144,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings")
 	EPCGUtilsDynMeshCopyBuildersOutput Output = EPCGUtilsDynMeshCopyBuildersOutput::DynMesh;
-
-	/**
-	 * Builder output only: how each output Builder is fitted into a seed when it is used later, exactly as the Fitting
-	 * of DynMesh | To Builder. The shape's own bounds are the bounding box of its copies. Copied with No Seeds it
-	 * comes out where this node made it, whatever this says.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Fitting",
-		meta=(ShowOnlyInnerProperties, PCG_Overridable, EditCondition="Output == EPCGUtilsDynMeshCopyBuildersOutput::Builder", EditConditionHides))
-	FPCGUtilsFittingDetails Fitting;
 
 	/**
 	 * No Seeds mode: where the Builder's own origin lands. Actor Local puts it at the PCG actor's origin, so the mesh

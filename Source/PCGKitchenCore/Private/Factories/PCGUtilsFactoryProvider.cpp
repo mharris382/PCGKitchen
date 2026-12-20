@@ -75,6 +75,11 @@ bool FPCGUtilsFactoryProviderElement::ExecuteInternal(FPCGContext* Context) cons
 	const UPCGUtilsFactoryProviderSettings* Settings = Context->GetInputSettings<UPCGUtilsFactoryProviderSettings>();
 	check(Settings);
 
+	if (Settings->ExecuteAlternateOutput(Context))
+	{
+		return true;
+	}
+
 	TArray<UPCGUtilsFactoryData*> Factories;
 	Settings->CreateFactoriesBase(Context, Factories);
 	if (Factories.IsEmpty())

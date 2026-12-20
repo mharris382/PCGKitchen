@@ -3,6 +3,7 @@
 #include "Customizations/PCGUtilsNodeDocs.h"
 
 #include "Customizations/PCGUtilsCategoryOrder.h"
+#include "Customizations/PCGUtilsInnerRowVisibility.h"
 
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -95,6 +96,7 @@ namespace PCGUtilsNodeDocs
 				if (IsPCGUtilsNode(Class))
 				{
 					PCGUtilsCategoryOrder::Apply(DetailBuilder);
+					PCGUtilsInnerRowVisibility::Apply(DetailBuilder);
 				}
 				const FString URL = GetDocumentationURL(Class);
 				if (URL.IsEmpty())

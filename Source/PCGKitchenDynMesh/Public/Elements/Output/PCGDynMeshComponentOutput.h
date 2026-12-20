@@ -77,5 +77,8 @@ public:
 	TWeakObjectPtr<AActor> FrameActor;
 	UPROPERTY(Transient)
 	FTransform MeshToWorld = FTransform::Identity;
+	/** Set only on a Debug preview (no OutputSettings): the CRC of the data it shows. Not DataUID, which the engine's own lookup uses. */
+	UPROPERTY(Transient)
+	uint64 DebugDataCrc = 0;
 	virtual void MarkAsReused() override;
 };

@@ -649,7 +649,7 @@ bool FPCGDynMeshRealizeBuildersElement::ExecuteInternal(FPCGContext* Context) co
 		for (int32 Index = 0; Index < Meshes.Num(); ++Index)
 		{
 			UPCGPrimitiveBuilderFactoryData* Builder = PCGUtilsDynMeshSourceBuilder::Make(
-				Context, Cast<const UPCGDynamicMeshData>(Meshes[Index].Data), Settings->Fitting);
+				Context, Cast<const UPCGDynamicMeshData>(Meshes[Index].Data), FPCGUtilsFittingDetails());
 			if (!Builder)
 			{
 				PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("EmptyCopy",

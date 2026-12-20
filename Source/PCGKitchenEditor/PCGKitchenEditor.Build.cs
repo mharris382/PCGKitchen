@@ -49,6 +49,7 @@ public class PCGKitchenEditor : ModuleRules
                 "ModelingComponents",
                 
                 "PCGEditor",
+                "PCGGeometryScriptInterop",
                 "PropertyPath",
 
                 "UnrealEd",

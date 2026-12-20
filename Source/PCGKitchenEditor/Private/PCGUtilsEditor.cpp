@@ -4,6 +4,7 @@
 #include "PCGPin.h"
 #include "Customizations/PluginCustomizations.h"
 #include "DataVisualizations/PCGUtilsDynMeshDataVisualizations.h"
+#include "DataVisualizations/PCGUtilsDynMeshDebugVisualization.h"
 #include "DataVisualizations/PCGUtilsGeometryCollectionDataVisualizations.h"
 #include "Data/Registry/PCGDataTypeRegistry.h"
 #include "Factories/PCGUtilsDynMeshBuilderFactory.h"
@@ -25,6 +26,8 @@ void FPCGUtilsEditor::StartupModule()
 	FPCGUtilsEditorStyle::Initialize();
 	RegisterPinIcons();
 	PluginCustomizations::RegisterCustomizations();
+	// Debug (D) for plain DynMesh data, at the actor's full transform.
+	FPCGUtilsDynMeshDebugVisualization::Register();
 	// Inspect (A) / Debug (D) for DynMesh Selection data, Selectors and Builders.
 	FPCGUtilsDynMeshDataVisualization::Register();
 	// Inspect (A) / Debug (D) for GC data, GC Selectors and Fracture operations.
@@ -37,6 +40,7 @@ void FPCGUtilsEditor::ShutdownModule()
 {
 	PluginCustomizations::UnregisterCustomizations();
 	FPCGUtilsDynMeshDataVisualization::Unregister();
+	FPCGUtilsDynMeshDebugVisualization::Unregister();
 	FPCGUtilsGeometryCollectionDataVisualization::Unregister();
 	FPCGUtilsComponentsEditor::Unregister();
 

@@ -22,8 +22,13 @@ Resources are scoped to the output settings and input index; separate output nod
 accidentally share one component. The native **DynMesh | Debug** node was removed (2026-11-30); previews use
 the project's DebugDynMesh subgraph. Reuse restores the full current frame.
 
-The new nodes do not alter Unreal's standard Debug node, per-node debug checkbox, or Spawn Dynamic Mesh.
-Those native endpoints still use their engine convention. The retained DebugDynMesh subgraph and existing
+Since 2026-12-20 the plugin also draws Unreal's own debug preview of DynMesh data (D on a node, or a Debug node) at the
+actor's full transform, like DynMesh | Spawn. Before that, a preview on a turned or scaled actor was drawn out of place,
+which looked like a fitting error although the mesh was right. This applies to every DynMesh in the project, including
+those from engine nodes; `pcgutils.DebugDynMeshAtActorTransform 0` goes back to the engine's placement.
+
+Unreal's Spawn Dynamic Mesh is not altered: it still uses only the actor's location. On a turned or scaled actor use
+DynMesh | Spawn. The retained DebugDynMesh subgraph and existing
 museum graphs must be migrated deliberately; existing saved graph assets were not overwritten here.
 
 ## Shared conversions

@@ -52,6 +52,13 @@ public:
 	/** Whether the factory must be created on the game thread, e.g. because it loads assets. Off by default. */
 	virtual bool RequiresMainThread(FPCGContext* InContext) const { return false; }
 
+	/**
+	 * For a node that can put out something other than its reusable rule (a shape node with Output DynMesh on). Return
+	 * true when the node wrote its own output; the rule is then not made. Asked on every run, because the engine keeps
+	 * a node's element after its settings change, so the choice must never be made in CreateElement.
+	 */
+	virtual bool ExecuteAlternateOutput(FPCGContext* InContext) const { return false; }
+
 #if WITH_EDITOR
 	/**
 	 * The placed node's title: GetUndecoratedNodeTitle(), with the inverted flag in front of it when

@@ -27,8 +27,8 @@
  *    its own: plain mesh edges are the viewport's Mesh Edges show flag.
  *  - Attribute list (inspect): Summary (one row about the data), Data (the data's own @Data attributes) and the
  *    family's element rows.
- *  - Level viewport (debug): the same display mesh, through the engine's DynMesh debug display, which draws it as a
- *    transient component on the target actor - so it lands at the actor transform, like any DynMesh.
+ *  - Level viewport (debug): the same display mesh, through the DynMesh debug display
+ *    (PCGUtilsDynMeshDebugVisualization), which draws it as a transient component at the actor's full transform.
  *
  * The display and the table are built once per data and reused while that data is inspected (switching domains,
  * redrawing the viewport), never per repaint, and never during graph execution.

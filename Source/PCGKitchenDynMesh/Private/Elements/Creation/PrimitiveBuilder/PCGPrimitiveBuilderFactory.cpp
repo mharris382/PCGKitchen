@@ -203,15 +203,6 @@ TArray<FPCGPinProperties> UPCGPrimitiveBuilderProviderSettingsBase::OutputPinPro
 	return {FPCGPinProperties(PCGPinConstants::DefaultOutputLabel, EPCGDataType::DynamicMesh, false, false)};
 }
 
-FPCGElementPtr UPCGPrimitiveBuilderProviderSettingsBase::CreateElement() const
-{
-	if (OutputsDynMesh())
-	{
-		return MakeShared<FPCGPrimitiveBuilderDynMeshElement>();
-	}
-	return Super::CreateElement();
-}
-
 #if WITH_EDITOR
 EPCGChangeType UPCGPrimitiveBuilderProviderSettingsBase::GetChangeTypeForProperty(const FName& InPropertyName) const
 {
@@ -267,22 +258,17 @@ void UPCGPrimitiveBuilderProviderSettingsBase::ApplyPreconfiguredSettings(const 
 }
 #endif
 
-bool FPCGPrimitiveBuilderDynMeshElement::CanExecuteOnlyOnMainThread(FPCGContext* Context) const
+bool UPCGPrimitiveBuilderProviderSettingsBase::ExecuteAlternateOutput(FPCGContext* Context) const
 {
-	const UPCGPrimitiveBuilderProviderSettingsBase* Settings =
-		Context ? Context->GetInputSettings<UPCGPrimitiveBuilderProviderSettingsBase>() : nullptr;
-	return Settings && Settings->RequiresMainThread(Context);
-}
-
-bool FPCGPrimitiveBuilderDynMeshElement::ExecuteInternal(FPCGContext* Context) const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGPrimitiveBuilderDynMeshElement::ExecuteInternal);
+	if (!OutputsDynMesh())
+	{
+		return false;
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGPrimitiveBuilderProviderSettingsBase::ExecuteAlternateOutput);
 	check(Context);
-	const UPCGPrimitiveBuilderProviderSettingsBase* Settings = Context->GetInputSettings<UPCGPrimitiveBuilderProviderSettingsBase>();
-	check(Settings);
 
 	// The same Builder the node would put out, built once as Builder | To DynMesh builds it.
-	const UPCGUtilsDynMeshBuilderFactoryData* Builder = Cast<UPCGUtilsDynMeshBuilderFactoryData>(Settings->CreateFactory(Context));
+	const UPCGUtilsDynMeshBuilderFactoryData* Builder = Cast<UPCGUtilsDynMeshBuilderFactoryData>(CreateFactory(Context));
 	if (!Builder)
 	{
 		return true;
@@ -295,7 +281,7 @@ bool FPCGPrimitiveBuilderDynMeshElement::ExecuteInternal(FPCGContext* Context) c
 
 	FPCGUtilsDynMeshBuildResult Result;
 	if (!PCGUtilsDynMeshBuilderRealization::BuildAuthored(
-		Context, *Builder, Settings->DynMeshSpace, LOCTEXT("DynMeshNodeName", "The shape node"), Result))
+		Context, *Builder, DynMeshSpace, LOCTEXT("DynMeshNodeName", "The shape node"), Result))
 	{
 		return true;
 	}

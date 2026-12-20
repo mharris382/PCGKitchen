@@ -10,6 +10,7 @@ The model is PCGEx: one **Settings** header holds everything specific to the nod
 - Inside a header, properties appear in declaration order. Declaration order is the display order.
 - `Category="Settings|Group"` makes a collapsible group *inside* the Settings header.
 - A struct property with `ShowOnlyInnerProperties` is flattened: each member appears under **the member's own** `Category`, as a top-level header. The category on the struct property itself is ignored for the members. Member categories of a flattened struct therefore follow these rules too. One exception: a member whose `Category` is the struct's own name (without the `F`, for example `PointComponentData`) goes under the struct property's category instead. Structs that components flatten under their own header use this (see Not covered).
+- `EditCondition` with `EditConditionHides` on a flattened struct hides its rows too, through `PCGUtilsInnerRowVisibility` (the engine alone ignores it). It understands `Flag`, `!Flag`, `Enum == EType::Value` and `!=`, joined by `&&` and `||`; `PCGUtils.SettingsPanel.InnerRowsHideWithTheirBlock` fails on any other form.
 - A struct property without `ShowOnlyInnerProperties` is one expandable row; member categories become groups inside that row.
 - `UPCGSettings` has a `Seed` in `Settings` that hides when the node does not use a seed. A node with nothing of its own in `Settings` shows an empty Settings header.
 

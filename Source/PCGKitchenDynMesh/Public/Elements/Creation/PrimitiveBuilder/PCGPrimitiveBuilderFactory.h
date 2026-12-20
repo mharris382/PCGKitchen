@@ -126,7 +126,8 @@ protected:
 
 	virtual const FPCGDataTypeBaseId& GetFactoryTypeId() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
-	virtual FPCGElementPtr CreateElement() const override;
+	/** Output DynMesh on: builds the shape once, as authored, and puts it out as DynMesh data. */
+	virtual bool ExecuteAlternateOutput(FPCGContext* InContext) const override;
 
 #if WITH_EDITOR
 	using Super::GetChangeTypeForProperty;
@@ -135,14 +136,4 @@ protected:
 	/** The title for the current output: BuilderTitle ("Builder | Box") as it is, or "DynMesh | Box" with Output DynMesh on. */
 	FText MakeShapeTitle(const FText& BuilderTitle) const;
 #endif
-};
-
-/** Runs a shape node with Output DynMesh on: builds the shape once, as authored, and puts it out as DynMesh data. */
-class PCGKITCHENDYNMESH_API FPCGPrimitiveBuilderDynMeshElement final : public IPCGElement
-{
-public:
-	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override;
-
-protected:
-	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };

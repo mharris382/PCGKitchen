@@ -2001,7 +2001,7 @@ shared Summary/mesh layer in `PCGUtilsDataDisplay`. The usual keys:
   a one-line summary. The attribute list has three domains: **Summary** (one row: kind, element type, selected and
   total counts, mesh counts, a Selector's settings, a Builder's chain, status and failure message), **Data** (the data's own `@Data` attributes) and **Elements**
   (one row per selected element: mesh index, element ID, position, normal).
-- **D (Toggle Debug)**: the same coloured mesh is drawn in the level through the engine's DynMesh debug display.
+- **D (Toggle Debug)**: the same coloured mesh is drawn in the level, at the actor's full transform.
   Only the node's first connected output pin is debug-drawn (an engine rule).
 - **A Debug node** wired to a bound Selector (a Result or Selected pin, Select | Bind) draws the same thing in the
   level: the engine Debug node asks the registered visualisation for the data's class, which is ours, and we hand the

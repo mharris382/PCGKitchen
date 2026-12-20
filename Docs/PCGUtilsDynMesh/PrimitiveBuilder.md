@@ -170,7 +170,8 @@ So a simple Builder can be copied onto the points of a shape generator, and the 
 or fed into Refit, Merge, Boolean and the rest.
 
 The output Builder behaves like `DynMesh | To Builder`: its frame is the space the copies were made in, its bounds
-are their bounding box, and the node's **Fitting** block (shown for Builder output) places it in a seed. Copied with No
+are their bounding box. Copy Builders has no fitting settings of its own (removed 2026-12-20): the output Builder is
+centred on a seed at its own size, and `Builder | Refit` after it changes that. Copied with No
 Seeds it comes out where it was made. The copies are made when this node runs and the Builder carries the finished
 mesh, so the cost is paid here once, not each time the Builder is used. An output with no triangles gives no Builder
 and a warning naming the output.
