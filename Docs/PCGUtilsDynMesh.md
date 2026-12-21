@@ -199,7 +199,7 @@ It emits data only when a primary output was produced.
 **Output pin type.** By default a process node's `Out` pin shows the type it will emit: purple Dynamic Mesh,
 or DynMesh Selection when **Output Selection Data** is on, and a Builder pin when a Builder is wired in. This
 applies even when nothing is connected and on nodes that cannot take Builders. Turn off **Show Concrete DynMesh
-Output Pin Types** (Project Settings > Plugins > PCG Utils DynMesh) to get the old grey union pin back.
+Output Pin Types** (Project Settings > Plugins > PCGKitchen, DynMesh section) to get the old grey union pin back.
 
 > **Output Selection Data is deprecated.** It is no longer offered on new nodes: the row sits under a
 > `Deprecated` header and only shows on a node that already has it on. Existing graphs keep working. For new
@@ -2807,7 +2807,7 @@ the origin". This replaces the fixed-seed row in that table: leaves are no longe
 from two Builders that fit differently (a Cylinder unioned with a Torus that sits at the bottom of the seed) therefore
 looked different in the preview than on its seeds. The preview now builds on a preview seed by default, and As
 Authored is a project setting (**Builder Preview**, with **Builder Preview Seed Size**, under Project Settings >
-Plugins > PCG Utils DynMesh). Set the seed size to the size of the seeds the graph is realised on to see the same
+Plugins > PCGKitchen, DynMesh section). Set the seed size to the size of the seeds the graph is realised on to see the same
 proportions. The preview still cannot know the real seeds: it shows one seed of that size.
 
 **Changed 2026-12-18.** As Authored is the default again: a 100 cm preview seed squashed any Builder of another shape

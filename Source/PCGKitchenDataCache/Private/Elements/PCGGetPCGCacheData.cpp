@@ -9,6 +9,7 @@
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGModule.h"
+#include "Misc/PackageName.h"
 
 #define LOCTEXT_NAMESPACE "PCGGetPCGCacheData"
 
@@ -56,7 +57,9 @@ void UPCGGetPCGCacheDataSettings::ApplyPreconfiguredSettings(const FPCGPreConfig
 
 FText UPCGGetPCGCacheDataSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("Tooltip", "Outputs deterministic soft references to PCG cache data assets without loading them.");
+	return LOCTEXT("Tooltip", "Outputs deterministic soft references to PCG cache data assets without loading them, and whether each "
+		"one has been saved yet (Cache Exists Attribute). Branch on Cache Exists to load a saved cache with Load PCG Data Asset "
+		"and only build and save the data when there is none.");
 }
 
 EPCGChangeType UPCGGetPCGCacheDataSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
@@ -149,14 +152,41 @@ void FPCGGetPCGCacheDataElement::ProcessActor(
 		return;
 	}
 
+	for (const TPair<FName, const TCHAR*>& Name : {
+		TPair<FName, const TCHAR*>(Settings->CacheAssetPathAttribute, TEXT("Cache Asset Path Attribute")),
+		TPair<FName, const TCHAR*>(Settings->CacheExistsAttribute, TEXT("Cache Exists Attribute"))})
+	{
+		if (!FPCGMetadataAttributeBase::IsValidName(Name.Key))
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("InvalidAttributeName",
+				"{0} is '{1}', which is not a valid attribute name."), FText::FromString(Name.Value), FText::FromName(Name.Key)), Context);
+			return;
+		}
+	}
+	if (Settings->CacheAssetPathAttribute == Settings->CacheExistsAttribute)
+	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("SameAttributeName",
+			"Cache Asset Path Attribute and Cache Exists Attribute are both '{0}'; they must differ."),
+			FText::FromName(Settings->CacheAssetPathAttribute)), Context);
+		return;
+	}
+	// The asset registry is not complete during startup, so ask the package system, which checks disk (or the cooked
+	// container in a packaged build).
+	const bool bExists = FPackageName::DoesPackageExist(CachePath.GetLongPackageName());
+
 	if (Settings->OutputType == EPCGUtilsDataCacheReferenceOutput::AttributeSet)
 	{
 		UPCGParamData* ParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
 		UPCGMetadata* Metadata = ParamData->MutableMetadata();
+		// Exists first, so the path stays @Last: graphs from before Cache Exists feed this straight into a Load PCG Data
+		// Asset with its default @Last selector.
+		FPCGMetadataAttribute<bool>* ExistsAttribute = Metadata->FindOrCreateAttribute<bool>(
+			Settings->CacheExistsAttribute, false, false, false, true);
 		FPCGMetadataAttribute<FSoftObjectPath>* Attribute = Metadata->FindOrCreateAttribute<FSoftObjectPath>(
-			PCGUtilsDataCache::CacheAssetPathAttribute, FSoftObjectPath(), false, false, true);
+			Settings->CacheAssetPathAttribute, FSoftObjectPath(), false, false, true);
 		const PCGMetadataEntryKey Entry = Metadata->AddEntry();
 		Attribute->SetValue(Entry, CachePath);
+		ExistsAttribute->SetValue(Entry, bExists);
 		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
 		Output.Pin = PCGPinConstants::DefaultOutputLabel;
 		Output.Data = ParamData;
@@ -173,11 +203,15 @@ void FPCGGetPCGCacheDataElement::ProcessActor(
 
 		UPCGMetadata* Metadata = PointData->MutableMetadata();
 		FPCGMetadataDomain* ElementsDomain = Metadata->GetMetadataDomain(PCGMetadataDomainID::Elements);
+		// Exists first, so the path stays @Last (see above).
+		FPCGMetadataAttribute<bool>* ExistsAttribute = ElementsDomain->FindOrCreateAttribute<bool>(
+			Settings->CacheExistsAttribute, false, false, true);
 		FPCGMetadataAttribute<FSoftObjectPath>* Attribute = ElementsDomain->FindOrCreateAttribute<FSoftObjectPath>(
-			PCGUtilsDataCache::CacheAssetPathAttribute, FSoftObjectPath(), false, true);
+			Settings->CacheAssetPathAttribute, FSoftObjectPath(), false, true);
 		auto MetadataEntries = PointData->GetMetadataEntryValueRange();
 		ElementsDomain->InitializeOnSet(MetadataEntries[0]);
 		Attribute->SetValue(MetadataEntries[0], CachePath);
+		ExistsAttribute->SetValue(MetadataEntries[0], bExists);
 		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
 		Output.Pin = PCGPinConstants::DefaultOutputLabel;
 		Output.Data = PointData;

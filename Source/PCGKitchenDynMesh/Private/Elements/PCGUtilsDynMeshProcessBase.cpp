@@ -31,7 +31,7 @@
 #include "PCGPin.h"
 #include "PCGNode.h"
 #include "Serialization/ArchiveCrc32.h"
-#include "Settings/PCGUtilsDynMeshSettings.h"
+#include "Settings/PCGUtilsSettings.h"
 #include "UDynamicMesh.h"
 #include "Utils/PCGLogErrors.h"
 
@@ -504,12 +504,12 @@ bool UPCGUtilsDynMeshProcessBaseSettings::HasDynamicPins() const
 	// The concrete-output-type option needs the pins refreshed whenever a setting changes (Output Selection
 	// Data), which is what dynamic pins give us.
 	// A node that takes piece inputs emits the input's kind, so its output follows what is wired in.
-	return AcceptsBuilderInputs() || AcceptsPieceInputs() || GetDefault<UPCGUtilsDynMeshSettings>()->bShowConcreteOutputPinTypes;
+	return AcceptsBuilderInputs() || AcceptsPieceInputs() || GetDefault<UPCGUtilsSettings>()->bShowConcreteOutputPinTypes;
 }
 
 FPCGDataTypeIdentifier UPCGUtilsDynMeshProcessBaseSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
 {
-	const bool bShowConcrete = GetDefault<UPCGUtilsDynMeshSettings>()->bShowConcreteOutputPinTypes;
+	const bool bShowConcrete = GetDefault<UPCGUtilsSettings>()->bShowConcreteOutputPinTypes;
 
 	// The Selector input of a node that takes GCs: the plain DynMesh Selector type (and icon) until a piece input (a GC) is
 	// wired into the main input, then the whole union, which wears the mixed selector icon. Display only: what an input pin

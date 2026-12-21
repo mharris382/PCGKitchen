@@ -556,7 +556,16 @@ an editor graph that regenerates on change is not set off by its own result. See
 **Save PCG Cache Data** / **Get PCG Cache Data**, with the `PCGDataCacheComponent`, persist PCG data into cache
 assets — a runtime folder for data intended to be cooked and loaded in game, and an offline folder for
 editor-only results. The save path is resolved from the component and project settings and written without a
-save dialog, which is what makes it usable inside a graph that runs repeatedly.
+save dialog, which is what makes it usable inside a graph that runs repeatedly. The folders are set under Project
+Settings > Plugins > PCGKitchen > Data Cache and default to `/Game/PCG/_DataCaches/Runtime` and
+`/Game/PCG/_DataCaches/Offline`.
+
+To build expensive data once and load it afterwards (for everyone who clones the project too), branch on **Get PCG Cache
+Data**'s `CacheExists` attribute: when it is true, read `CacheAssetPath` with **Load PCG Data Asset**; when it is false,
+build the data and pass it through **Save PCG Cache Data**. Only `CacheExists` says whether anything was saved - the path
+is written either way. A cache asset can only reference other assets, so Save replaces a material that lives in a level
+(the dynamic material instance an actor makes for itself) with the nearest saved material up its instance chain, and
+warns naming the input and slot.
 
 ---
 

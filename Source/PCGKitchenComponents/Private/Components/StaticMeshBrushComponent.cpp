@@ -7,7 +7,7 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
-#include "Settings/PCGUtilsDynMeshSettings.h"
+#include "Settings/PCGUtilsSettings.h"
 
 UStaticMeshBrushComponent::UStaticMeshBrushComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -105,7 +105,7 @@ void UStaticMeshBrushComponent::ApplyBrushDefaults()
 	SetGenerateOverlapEvents(false);
 	SetCanEverAffectNavigation(false);
 
-	const UPCGUtilsDynMeshSettings* Settings = GetDefault<UPCGUtilsDynMeshSettings>();
+	const UPCGUtilsSettings* Settings = GetDefault<UPCGUtilsSettings>();
 	if (!Settings || Settings->StaticMeshBrushMaterial.IsNull())
 	{
 		return;

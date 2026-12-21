@@ -10,7 +10,7 @@
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "Serialization/ArchiveCrc32.h"
-#include "Settings/PCGUtilsDynMeshSettings.h"
+#include "Settings/PCGUtilsSettings.h"
 #include "Utils/PCGLogErrors.h"
 
 #define LOCTEXT_NAMESPACE "PCGUtilsDynMeshOperandProcessBase"
@@ -93,7 +93,7 @@ FPCGDataTypeIdentifier UPCGUtilsDynMeshOperandProcessBaseSettings::GetCurrentPin
 		const FPCGDataTypeIdentifier MeshType(EPCGDataType::DynamicMesh);
 		// Nothing decided the type yet: the inputs must stay open to Builders, but the output can show the
 		// DynMesh it emits for concrete data.
-		if (InPin->IsOutputPin() && GetDefault<UPCGUtilsDynMeshSettings>()->bShowConcreteOutputPinTypes
+		if (InPin->IsOutputPin() && GetDefault<UPCGUtilsSettings>()->bShowConcreteOutputPinTypes
 			&& Types.Intersects(MeshType) && !Types.IsSameType(MeshType))
 		{
 			return MeshType;

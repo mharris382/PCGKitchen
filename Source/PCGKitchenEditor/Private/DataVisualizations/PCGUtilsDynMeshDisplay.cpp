@@ -24,7 +24,7 @@
 #include "Misc/OutputDeviceRedirector.h"
 #include "PCGContext.h"
 #include "PCGParamData.h"
-#include "Settings/PCGUtilsDynMeshSettings.h"
+#include "Settings/PCGUtilsSettings.h"
 #include "UDynamicMesh.h"
 #include "UObject/UnrealType.h"
 #include "VectorUtil.h"
@@ -33,13 +33,13 @@ namespace PCGUtilsDynMeshDisplay
 {
 	bool IsBuilderPreviewAuthored()
 	{
-		return GetDefault<UPCGUtilsDynMeshSettings>()->BuilderPreviewMode == EPCGUtilsDynMeshBuilderPreviewMode::AsAuthored;
+		return GetDefault<UPCGUtilsSettings>()->BuilderPreviewMode == EPCGUtilsDynMeshBuilderPreviewMode::AsAuthored;
 	}
 
 	FVector GetBuilderPreviewSeedSize()
 	{
 		// The settings clamp each axis above 0; a hand-edited ini could still hold less.
-		return GetDefault<UPCGUtilsDynMeshSettings>()->BuilderPreviewSeedSize.ComponentMax(FVector(0.01));
+		return GetDefault<UPCGUtilsSettings>()->BuilderPreviewSeedSize.ComponentMax(FVector(0.01));
 	}
 
 	FString DescribeBuilderPreview()
@@ -226,7 +226,7 @@ namespace PCGUtilsDynMeshDisplay
 				const double Length = FVector3d::Distance(A, B);
 				if (Length > UE_DOUBLE_SMALL_NUMBER) { Lengths.Add(Length); }
 			}
-			const double Scale = FMath::Max(0.01, static_cast<double>(GetDefault<UPCGUtilsDynMeshSettings>()->SelectionMarkerScale));
+			const double Scale = FMath::Max(0.01, static_cast<double>(GetDefault<UPCGUtilsSettings>()->SelectionMarkerScale));
 			const double Upper = FMath::Max(DiagonalLength * 0.004, 0.05);
 			if (Lengths.IsEmpty()) { return Upper * Scale; }
 			const int32 Middle = Lengths.Num() / 2;

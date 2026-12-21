@@ -37,7 +37,7 @@ namespace PCGUtilsDynMeshDisplay
 	};
 
 	/**
-	 * Builds Builder once for display, as the Builder Preview project setting says (UPCGUtilsDynMeshSettings):
+	 * Builds Builder once for display, as the Builder Preview project setting says (UPCGUtilsSettings):
 	 * As Authored (default) is the Builder's finished mesh at its own size, exactly as Copy Builders in No Seeds mode,
 	 * Actor Local, makes it; Fitted To Preview Seed places it on one unrotated seed at the origin with Builder Preview
 	 * Seed Size as its bounds, exactly as Copy Builders does with Convert To Local Space off. Keeps the active selection Copy Builders

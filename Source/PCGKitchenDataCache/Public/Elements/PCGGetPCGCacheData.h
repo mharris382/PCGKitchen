@@ -19,6 +19,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings")
 	EPCGUtilsDataCacheReferenceOutput OutputType = EPCGUtilsDataCacheReferenceOutput::PointData;
 
+	/**
+	 * Attribute written with the cache asset's soft object path (Soft Object Path, always written). Feed it to Load
+	 * PCG Data Asset to read the cache. The path is written whether or not anything has been saved there yet: read
+	 * Cache Exists Attribute to tell.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Attributes", meta=(PCG_Overridable))
+	FName CacheAssetPathAttribute = TEXT("CacheAssetPath");
+
+	/**
+	 * Attribute written with whether a cache asset has been saved at that path (bool, always written). Branch on it to
+	 * load a saved cache and only build and save the data when there is none.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Attributes", meta=(PCG_Overridable))
+	FName CacheExistsAttribute = TEXT("CacheExists");
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", AdvancedDisplay)
 	bool bSuppressSelfCacheWarning = false;
 
