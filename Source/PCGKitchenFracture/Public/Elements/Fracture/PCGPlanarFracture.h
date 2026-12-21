@@ -296,6 +296,24 @@ protected:
 		FPCGContext* InContext, UPCGUtilsGeometryCollectionFactoryData* InFactory) const override;
 };
 
+/** What Brick Fracture does with the mortar, the space between the bricks that Grout opens up. */
+UENUM(BlueprintType)
+enum class EPCGUtilsBrickMortar : uint8
+{
+	/**
+	 * Leave the mortar out: only the bricks are cut, each one in parallel, and the gaps between them are empty. Fast -
+	 * a wall of a few hundred bricks takes a fraction of a second.
+	 */
+	Discard,
+
+	/**
+	 * Keep the mortar as pieces too, as Fracture Mode's Brick tool does. The mortar is the source minus every brick,
+	 * built as one mesh boolean on one thread, so it holds most of the faces and almost all of the time: seconds to
+	 * tens of seconds for a few hundred bricks.
+	 */
+	Keep
+};
+
 /**
  * Brick fracture: divides the target bones into a masonry bond pattern.
  *
@@ -324,6 +342,9 @@ public:
 	UPROPERTY()
 	FPCGPlanarFractureCommonSettings Common;
 
+	UPROPERTY()
+	EPCGUtilsBrickMortar Mortar = EPCGUtilsBrickMortar::Discard;
+
 	virtual bool Fracture(
 		FGeometryCollection& InOutCollection,
 		const FDataflowTransformSelection& InTargetBones,
@@ -331,10 +352,15 @@ public:
 		FPCGUtilsGeometryCollectionMutationResult& OutMutation) const override;
 
 	virtual FString GetOperationDescription() const override;
-	virtual bool LabelsGrout() const override { return Common.Grout > 0.0f; }
+	virtual bool LabelsGrout() const override { return Common.Grout > 0.0f && Mortar == EPCGUtilsBrickMortar::Keep; }
 
 protected:
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+
+private:
+	/** Mortar: Discard. Cuts the bricks alone, so PlanarCut builds no outside cell. */
+	bool FractureBricksOnly(FGeometryCollection& InOutCollection, const FDataflowTransformSelection& InTargetBones,
+		const FBox& InBounds, const FIslandSplitSettings& InIslandSplit) const;
 };
 
 /** Authoring node for brick fracture. */
@@ -374,7 +400,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable, ShowOnlyInnerProperties))
 	FPCGPlanarFractureCommonSettings Common;
 
-	/** Whether each piece is grout, as a Bones attribute. */
+	/**
+	 * Discard (new nodes): only the bricks become pieces and the gaps between them stay empty - fast. Keep: the mortar
+	 * becomes pieces too, as in Fracture Mode, which costs almost all of the time and faces (nodes saved before
+	 * 2026-12-20 load with Keep, which is what they did).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
+	EPCGUtilsBrickMortar Mortar = EPCGUtilsBrickMortar::Discard;
+
+	virtual void Serialize(FArchive& Ar) override;
+
+	/** Whether each piece is grout, as a Bones attribute. Mortar: Keep only - with Discard there is no grout piece. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Bone Attributes", meta=(PCG_Overridable, ShowOnlyInnerProperties))
 	FPCGUtilsFractureGroutBoneAttributes GroutBoneAttributes;
 

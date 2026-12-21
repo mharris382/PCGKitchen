@@ -11,6 +11,8 @@
 #include "PCGPin.h"
 #include "PCGUtilsFracture.h"
 #include "PlanarCut.h"
+#include "PCGUtilsCustomVersion.h"
+#include "GeometryCollection/GeometryCollectionUtility.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "Utils/PCGLogErrors.h"
 #include "Elements/Fracture/PCGUtilsFractureGrout.h"
@@ -489,6 +491,17 @@ bool UPCGBrickFractureFactoryData::Fracture(
 		return false;
 	}
 
+	if (Mortar == EPCGUtilsBrickMortar::Discard)
+	{
+		if (!FractureBricksOnly(InOutCollection, InTargetBones, Resolved.Bounds, Resolved.AuthoredIslandSplit))
+		{
+			LogCutProducedNothing(OperationName, InTargetBones, Common, Resolved.Bounds, InContext);
+			return false;
+		}
+		OutMutation = MakeMutation(InOutCollection, Resolved.BonesBefore);
+		return true;
+	}
+
 	const int32 ResultGeometryIndex = FFractureEngineFracturing::BrickCutter(
 		InOutCollection,
 		InTargetBones,
@@ -529,6 +542,83 @@ bool UPCGBrickFractureFactoryData::Fracture(
 	return true;
 }
 
+bool UPCGBrickFractureFactoryData::FractureBricksOnly(FGeometryCollection& InOutCollection,
+	const FDataflowTransformSelection& InTargetBones, const FBox& InBounds, const FIslandSplitSettings& InIslandSplit) const
+{
+	// Leaves under the targets, thinned by Chance To Fracture: one draw per target bone from a stream seeded with
+	// Random Seed, kept when the draw is below the chance.
+	FRandomStream Stream(Common.RandomSeed);
+	TArray<int32> Leaves;
+	TArray<int32> Stack;
+	for (int32 Bone = 0; Bone < InTargetBones.Num(); ++Bone)
+	{
+		if (!InTargetBones.IsSelected(Bone) || Stream.GetFraction() >= Common.ChanceToFracture)
+		{
+			continue;
+		}
+		Stack.Add(Bone);
+		while (!Stack.IsEmpty())
+		{
+			const int32 Current = Stack.Pop(EAllowShrinking::No);
+			if (InOutCollection.Children[Current].IsEmpty())
+			{
+				if (InOutCollection.TransformToGeometryIndex[Current] != INDEX_NONE) { Leaves.AddUnique(Current); }
+			}
+			else
+			{
+				Stack.Append(InOutCollection.Children[Current].Array());
+			}
+		}
+	}
+	if (Leaves.IsEmpty())
+	{
+		return false;
+	}
+
+	TArray<FTransform> BrickTransforms;
+	TArray<TTuple<FVector, FVector>> Edges;
+	FFractureEngineFracturing::GenerateBrickTransforms(InBounds, BrickTransforms, Bond,
+		FMath::Max(UE_KINDA_SMALL_NUMBER, BrickLength), FMath::Max(UE_KINDA_SMALL_NUMBER, BrickHeight),
+		FMath::Max(UE_KINDA_SMALL_NUMBER, BrickDepth), Edges);
+	if (BrickTransforms.IsEmpty())
+	{
+		return false;
+	}
+
+	// GenerateBrickTransforms doubles every dimension until the wall has at most a few thousand bricks. Read the size it
+	// used back from the course spacing - every bond lays its courses one brick height apart - rather than guess.
+	double CourseSpacing = TNumericLimits<double>::Max();
+	for (int32 Index = 1; Index < BrickTransforms.Num(); ++Index)
+	{
+		const double Step = FMath::Abs(BrickTransforms[Index].GetLocation().Z - BrickTransforms[Index - 1].GetLocation().Z);
+		if (Step > UE_KINDA_SMALL_NUMBER) { CourseSpacing = FMath::Min(CourseSpacing, Step); }
+	}
+	const double Height = FMath::Max(UE_KINDA_SMALL_NUMBER, static_cast<double>(BrickHeight));
+	const double SizeScale = CourseSpacing < TNumericLimits<double>::Max()
+		? FMath::Pow(2.0, FMath::RoundToDouble(FMath::Log2(CourseSpacing / Height))) : 1.0;
+	const FVector HalfBrickSize = FVector(BrickLength, BrickDepth, BrickHeight) * SizeScale * 0.5;
+	// Grout spaces the bricks apart, at most nearly the whole brick, as the Brick tool does.
+	const double HalfGrout = FMath::Clamp(0.5 * Common.Grout, 0.0, HalfBrickSize.GetMin() * 0.98);
+	const FBox BrickBox(-(HalfBrickSize - HalfGrout), HalfBrickSize - HalfGrout);
+	TArray<FBox> Bricks;
+	Bricks.Reserve(BrickTransforms.Num());
+	for (const FTransform& Transform : BrickTransforms)
+	{
+		Bricks.Add(BrickBox.TransformBy(Transform));
+	}
+
+	FPlanarCells Cells(Bricks, /*bResolveAdjacencies=*/false);
+	const int32 FirstNewGeometry = CutMultipleWithPlanarCells(Cells, InOutCollection, Leaves, /*Grout=*/0.0,
+		/*CollisionSampleSpacing=*/0.0, Common.RandomSeed, FTransform::Identity, /*bIncludeOutsideCellInOutput=*/false,
+		/*bSetDefaultInternalMaterialsFromCollection=*/true, nullptr, FVector::ZeroVector, InIslandSplit);
+	if (FirstNewGeometry == INDEX_NONE)
+	{
+		return false;
+	}
+	GeometryCollection::GenerateTemporaryGuids(&InOutCollection, 0, /*bForceInit=*/false);
+	return true;
+}
+
 FString UPCGBrickFractureFactoryData::GetOperationDescription() const
 {
 	return FString::Printf(TEXT("Brick (%.0fx%.0fx%.0f)"), BrickLength, BrickHeight, BrickDepth);
@@ -550,6 +640,8 @@ void UPCGBrickFractureFactoryData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc
 	Ar << LocalLength;
 	Ar << LocalHeight;
 	Ar << LocalDepth;
+	uint8 LocalMortar = static_cast<uint8>(Mortar);
+	Ar << LocalMortar;
 	Common.AddToCrc(Ar);
 }
 
@@ -558,6 +650,19 @@ UPCGBrickFractureSettings::UPCGBrickFractureSettings()
 	// Brick is the one operation that cannot work at the shared default of zero, so it ships with a usable one
 	// rather than failing on first use.
 	Common.Grout = 1.0f;
+}
+
+void UPCGBrickFractureSettings::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FPCGUtilsCustomVersion::GUID);
+	// Before the saved properties are read: older saves have no value for it. Only for real loads of saved data.
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
+		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&
+		Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::BrickFractureMortar)
+	{
+		Mortar = EPCGUtilsBrickMortar::Keep;
+	}
+	Super::Serialize(Ar);
 }
 
 #if WITH_EDITOR
@@ -599,6 +704,7 @@ UPCGUtilsFractureFactoryData* UPCGBrickFractureSettings::CreateFractureFactory(
 	Factory->BrickHeight = BrickHeight;
 	Factory->BrickDepth = BrickDepth;
 	Factory->Common = Common;
+	Factory->Mortar = Mortar;
 	return Factory;
 }
 

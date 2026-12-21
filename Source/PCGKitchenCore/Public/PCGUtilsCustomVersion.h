@@ -238,6 +238,12 @@ struct PCGKITCHENCORE_API FPCGUtilsCustomVersion
 		 */
 		ExtrudeAlongPathWorldSize,
 
+		/**
+		 * Fracture | Brick gained Mortar, Discard for new nodes (2026-12-20). Nodes saved before this load with Keep, which
+		 * is what they did: the mortar between the bricks became pieces too.
+		 */
+		BrickFractureMortar,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

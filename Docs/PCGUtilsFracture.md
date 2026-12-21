@@ -1195,6 +1195,20 @@ cluster. It also asserts the two halves stay plain point data.
 
 ---
 
+## Brick fracture: the mortar
+
+Grout spaces the bricks apart. With **Mortar: Keep** the space between them becomes pieces too, as in Fracture Mode's
+Brick tool. Unreal builds that mortar as one mesh boolean - the whole source minus every brick - on one thread, and it is
+nearly all of the cost: on a 20 x 11 m wall of the default bricks it took 5.9 s of 5.92 s and came out as a single piece
+of 71,490 faces, against 36 faces for a brick. A brick display in the samples spent 30 s there and gave 347,437 faces.
+
+**Mortar: Discard** (the default for new nodes) cuts only the bricks, each one in parallel, and leaves the gaps empty:
+the same wall takes 0.02 s and every piece is a brick. The bricks are exactly the ones Keep gives
+(`PCGUtils.Fracture.Brick.Mortar`). Nodes saved before 2026-12-20 load with Keep, which is what they did. With Discard
+there is no grout piece, so **Is Grout** is never set.
+
+---
+
 ## Troubleshooting Fracture GC
 
 Unreal's fracture backend reports every failure the same way — a bare `INDEX_NONE` — so `Voronoi Fracture`
