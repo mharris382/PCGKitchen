@@ -54,7 +54,13 @@ UENUM(BlueprintType)
 enum class EPCGUtilsPlaneTransformMode : uint8
 {
 	Explicit UMETA(DisplayName="Explicit Transform"),
-	BoundsRelative UMETA(DisplayName="Bounds Relative")
+	BoundsRelative UMETA(DisplayName="Bounds Relative"),
+	/**
+	 * Planar fitting: Axis is the plane's normal and Start where it sits, as a fraction of the geometry along Axis plus a cm
+	 * offset - the measure Painter | Linear Gradient and Selector | By Plane use, so the same numbers meet
+	 * (Details/PCGUtilsPlanarFitting.h).
+	 */
+	AlongAxis UMETA(DisplayName="Along Axis")
 };
 
 // The ActionIcon UMETA on each enumerator drives the inline icon-button row rendered by

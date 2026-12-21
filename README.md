@@ -758,6 +758,7 @@ Deeper written documentation lives in `Docs/`:
 | `Docs/PCGUtilsDynMesh/ExtrudeAlongPath.md` | `DynMesh \| Extrude Along Path`: profile and mesh sweeps, mitred corners, the side convention |
 | `Docs/PCGUtils/BitPackAttributes.md` | Packing small attributes into one value for Per Instance Custom Data; the Step node's Multi Step |
 | `Docs/PCGUtils/MiscMathNodes.md` | Small attribute maths nodes: Smooth Step, Step, Multi Step, Dominant Axis |
+| `Docs/PCGUtils/PlanarFitting.md` | Planar fitting: Axis, Start and End shared by Linear Gradient, Selector \| By Plane, Planar Cut, Plane Slice, Fracture \| Planar and `Point \| Plane Layers` (layered rock walls) |
 | `Docs/PCGUtils/AssignStaticMeshes.md` | `Param \| Assign Static Meshes`: assigning baked meshes to existing Static Mesh Components by label, clearing, regeneration safety |
 | `Docs/Actor Bake Save Parameters.md` | `Param \| Write Save Parameters`: actor or node Bake Settings, Local / Global folder, derived names, labels, replacing the BakeMesh reference subgraphs |
 

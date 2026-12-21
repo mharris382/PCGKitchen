@@ -167,6 +167,20 @@ bool UPCGPlanarFractureFactoryData::Fracture(
 	{
 		ResolvedCutPlanes = { BoundsPlacement.ComputeTransform(Resolved.Bounds) };
 	}
+	else if (TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis)
+	{
+		FText Error;
+		FVector Normal;
+		if (!PCGUtilsPlanarFitting::ValidateAxis(AxisPlacement.Axis, LOCTEXT("AxisName", "Axis"), Error))
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("AlongAxisFailed", "{0}: {1}"), OperationName, Error), InContext);
+			return false;
+		}
+		PCGUtilsPlanarFitting::NormalizeAxis(AxisPlacement.Axis, Normal);
+		const PCGUtilsPlanarFitting::FSpan Span = PCGUtilsPlanarFitting::ProjectBox(Resolved.Bounds, Normal);
+		ResolvedCutPlanes = { PCGUtilsPlanarFitting::MakePlaneFrame(Normal,
+			PCGUtilsPlanarFitting::ResolveDistance(Span, AxisPlacement.Start), Resolved.Bounds.GetCenter()) };
+	}
 	const int32 NumGeneratedPlanes = ResolvedCutPlanes.IsEmpty() ? FMath::Max(1, NumPlanes) : 0;
 
 	const int32 ResultGeometryIndex = FFractureEngineFracturing::PlaneCutter(
@@ -206,7 +220,8 @@ bool UPCGPlanarFractureFactoryData::Fracture(
 	UE_LOG(LogPCGUtilsFracture, Verbose, TEXT("Planar Fracture: %d plane(s)%s, bones %d -> %d"),
 		ResolvedCutPlanes.IsEmpty() ? NumGeneratedPlanes : ResolvedCutPlanes.Num(),
 		ResolvedCutPlanes.IsEmpty() ? TEXT(" (generated)")
-			: TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative ? TEXT(" (bounds relative)") : TEXT(" (from points)"),
+			: TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative ? TEXT(" (bounds relative)")
+			: TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis ? TEXT(" (along axis)") : TEXT(" (from points)"),
 		Resolved.BonesBefore, InOutCollection.NumElements(FGeometryCollection::TransformGroup));
 	return true;
 }
@@ -216,6 +231,10 @@ FString UPCGPlanarFractureFactoryData::GetOperationDescription() const
 	if (TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative)
 	{
 		return TEXT("Planar (bounds relative)");
+	}
+	if (TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis)
+	{
+		return TEXT("Planar (along axis)");
 	}
 	return CutPlaneTransforms.IsEmpty()
 		? FString::Printf(TEXT("Planar (%d planes)"), NumPlanes)
@@ -237,6 +256,10 @@ void UPCGPlanarFractureFactoryData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCr
 	if (TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative)
 	{
 		BoundsPlacement.AddToCrc(Ar);
+	}
+	if (TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis)
+	{
+		AxisPlacement.AddToCrc(Ar);
 	}
 	if (TransformMode == EPCGUtilsPlaneTransformMode::Explicit)
 	{
@@ -269,14 +292,16 @@ FText UPCGPlanarFractureSettings::GetNodeTooltipText() const
 		"randomly through the target's bounds, matching Fracture Mode's Planar tool. Connect points to Planes "
 		"to place them instead: each point's transform becomes one cutting plane, oriented by the point's Z "
 		"axis. Bounds Relative mode instead places one plane against the target collection with Builder-style "
-		"alignment, asymmetric padding, and a local offset/rotation. Emits a Fracture "
+		"alignment, asymmetric padding, and a local offset/rotation; Along Axis places one plane at a fraction of the "
+		"collection along an axis plus a cm offset, the measure Linear Gradient and Planar Cut share. Emits a Fracture "
 		"operation - connect it to GC | Fracture, which decides which bones it applies to.");
 }
 
 FString UPCGPlanarFractureSettings::GetAdditionalTitleInformation() const
 {
-	return TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative
-		? TEXT("Bounds Relative") : FString::Printf(TEXT("%d planes"), NumPlanes);
+	return TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative ? TEXT("Bounds Relative")
+		: TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis ? TEXT("Along Axis")
+		: FString::Printf(TEXT("%d planes"), NumPlanes);
 }
 #endif
 
@@ -286,7 +311,7 @@ TArray<FPCGPinProperties> UPCGPlanarFractureSettings::InputPinProperties() const
 	// Bounds Relative mode resolves its plane entirely from the target collection's bounds and Bounds Placement,
 	// so it needs no external input at all. Only Explicit mode - where an unconnected pin means "generate the
 	// planes", the Fracture Mode behaviour - exposes Planes.
-	if (TransformMode != EPCGUtilsPlaneTransformMode::BoundsRelative)
+	if (TransformMode == EPCGUtilsPlaneTransformMode::Explicit)
 	{
 		Pins.Emplace(PCGPlanarFractureConstants::PlanesInputPin, EPCGDataType::Point, true, true);
 	}
@@ -329,6 +354,7 @@ UPCGUtilsFractureFactoryData* UPCGPlanarFractureSettings::CreateFractureFactory(
 	Factory->CutPlaneTransforms = MoveTemp(Planes);
 	Factory->TransformMode = TransformMode;
 	Factory->BoundsPlacement = BoundsPlacement;
+	Factory->AxisPlacement = AxisPlacement;
 	Factory->Common = Common;
 	return Factory;
 }

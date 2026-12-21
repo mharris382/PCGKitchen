@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Details/PCGUtilsFittingDetails.h"
+#include "Details/PCGUtilsPlanarFitting.h"
 #include "Elements/PCGUtilsFractureElementBase.h"
 #include "Factories/PCGUtilsFractureFactory.h"
 #include "Factories/PCGUtilsFractureNoise.h"
@@ -106,6 +107,9 @@ public:
 	FPCGUtilsBoundsRelativeTransformDetails BoundsPlacement;
 
 	UPROPERTY()
+	FPCGUtilsPlanarPlacementDetails AxisPlacement;
+
+	UPROPERTY()
 	FPCGPlanarFractureCommonSettings Common;
 
 	virtual bool Fracture(
@@ -140,7 +144,11 @@ public:
 
 	virtual void PostLoad() override;
 
-	/** Preserve point/random plane placement, or resolve one plane against the target collection bounds. */
+	/**
+	 * Explicit Transform: planes from points, or scattered at random. Bounds Relative: one plane placed against the
+	 * collection's bounds with Builder-style alignment. Along Axis: one plane at a fraction of the collection along an axis
+	 * plus a cm offset, as Painter | Linear Gradient measures.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	EPCGUtilsPlaneTransformMode TransformMode = EPCGUtilsPlaneTransformMode::Explicit;
 
@@ -159,6 +167,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
 		meta=(PCG_Overridable, EditCondition="TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative", EditConditionHides, ShowOnlyInnerProperties))
 	FPCGUtilsBoundsRelativeTransformDetails BoundsPlacement;
+
+	/**
+	 * Along Axis: the plane's normal (Axis, in the collection's space) and where it sits (Start: a fraction of the
+	 * collection's bounding box along Axis, 0 the low end and 1 the high end, plus a cm offset).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
+		meta=(PCG_Overridable, EditCondition="TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis", EditConditionHides, ShowOnlyInnerProperties))
+	FPCGUtilsPlanarPlacementDetails AxisPlacement;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable, ShowOnlyInnerProperties))
 	FPCGPlanarFractureCommonSettings Common;

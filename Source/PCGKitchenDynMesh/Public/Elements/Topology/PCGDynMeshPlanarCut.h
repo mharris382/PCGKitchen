@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Details/PCGUtilsFittingDetails.h"
+#include "Details/PCGUtilsPlanarFitting.h"
 #include "Elements/PCGUtilsDynMeshProcessBase.h"
 #include "GeometryScript/MeshBooleanFunctions.h"
 
@@ -41,6 +42,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
 		meta=(PCG_Overridable, EditCondition="TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative", EditConditionHides, ShowOnlyInnerProperties))
 	FPCGUtilsBoundsRelativeTransformDetails BoundsPlacement;
+
+	/**
+	 * Along Axis: the plane's normal (Axis) and where it sits (Start: a fraction of the target's vertices along Axis, 0 the
+	 * low end and 1 the high end, plus a cm offset). The same measure as Painter | Linear Gradient.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
+		meta=(PCG_Overridable, EditCondition="TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis", EditConditionHides, ShowOnlyInnerProperties))
+	FPCGUtilsPlanarPlacementDetails AxisPlacement;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable, ShowOnlyInnerProperties))
 	FGeometryScriptMeshPlaneCutOptions Options;

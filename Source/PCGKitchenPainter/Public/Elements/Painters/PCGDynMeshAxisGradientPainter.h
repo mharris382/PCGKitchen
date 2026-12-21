@@ -9,6 +9,7 @@
 #include "Curves/CurveFloat.h"
 #include "Details/PCGUtilsCurveControls.h"
 #include "Details/PCGUtilsFittingDetails.h"
+#include "Details/PCGUtilsPlanarFitting.h"
 #include "PCGDynMeshAxisGradientPainter.generated.h"
 
 /** Where the Axis Gradient origin comes from. */
@@ -84,6 +85,13 @@ public:
 
 	UPROPERTY()
 	float EndOffset = 0.0f;
+
+	/** Linear: Fixed Length puts the end EndLength cm past the start instead of at End Distance. */
+	UPROPERTY()
+	EPCGUtilsPlanarEndMode EndMode = EPCGUtilsPlanarEndMode::Relative;
+
+	UPROPERTY()
+	float EndLength = 100.0f;
 
 	UPROPERTY()
 	float GradientStart = 0.0f;
@@ -204,7 +212,7 @@ public:
 
 	/** Where the gradient is 1, in lengths of the mesh along Axis from the origin. With the origin at the bottom, 1 is the top. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
-		meta=(PCG_Overridable, EditCondition="Shape == EPCGUtilsGradientShape::Linear && bDistancesRelativeToBounds", EditConditionHides))
+		meta=(PCG_Overridable, EditCondition="Shape == EPCGUtilsGradientShape::Linear && bDistancesRelativeToBounds && EndMode == EPCGUtilsPlanarEndMode::Relative", EditConditionHides))
 	float EndDistanceRelative = 1.0f;
 
 	/** Adds Start Offset and End Offset, in cm, to the relative distances: for example 20 cm above the bottom to 10 cm below the top. */
@@ -219,8 +227,22 @@ public:
 
 	/** Where the gradient is 1, in cm along Axis from the origin, or from End Distance Relative when distances are relative to bounds. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
-		meta=(PCG_Overridable, EditCondition="Shape == EPCGUtilsGradientShape::Linear && (!bDistancesRelativeToBounds || bUseAbsoluteDistancesAsOffset)", EditConditionHides))
+		meta=(PCG_Overridable, EditCondition="Shape == EPCGUtilsGradientShape::Linear && (!bDistancesRelativeToBounds || bUseAbsoluteDistancesAsOffset) && EndMode == EPCGUtilsPlanarEndMode::Relative", EditConditionHides))
 	float EndOffset = 100.0f;
+
+	/**
+	 * Linear. Relative (default): the gradient ends where End Distance Relative and End Offset say, and stays there when
+	 * the start moves. Fixed Length: it ends End Length cm past the start, so moving the start moves the whole band and
+	 * keeps its thickness - the planar fitting End every plane node shares.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
+		meta=(PCG_Overridable, EditCondition="Shape == EPCGUtilsGradientShape::Linear", EditConditionHides))
+	EPCGUtilsPlanarEndMode EndMode = EPCGUtilsPlanarEndMode::Relative;
+
+	/** Linear, End Mode Fixed Length: where the gradient is 1, in cm along Axis past where it is 0. Negative runs it the other way. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
+		meta=(PCG_Overridable, Units="cm", EditCondition="Shape == EPCGUtilsGradientShape::Linear && EndMode == EPCGUtilsPlanarEndMode::FixedLength", EditConditionHides))
+	float EndLength = 100.0f;
 
 	/**
 	 * Radial and Cylindrical: distance in cm from the origin (or the axis line) at which the gradient is 0. Default 0, the

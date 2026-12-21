@@ -16,6 +16,10 @@ UPCGSelectorByPlaneSettings::UPCGSelectorByPlaneSettings()
 	SelectorDomain = EPCGUtilsSelectorDomain::MeshEdges;
 	MeshEdgePoints = EPCGUtilsDynMeshEdgePoints::Vertices;
 	MeshTrianglePoints = EPCGUtilsDynMeshTrianglePoints::Vertices;
+	// Along Axis starts as one plane through the middle of what is tested.
+	AxisRange.Start.Fraction = 0.5;
+	AxisRange.End.Mode = EPCGUtilsPlanarEndMode::FixedLength;
+	AxisRange.End.Length = 0.0;
 }
 
 #if WITH_EDITOR
@@ -29,7 +33,9 @@ FText UPCGSelectorByPlaneSettings::GetNodeTooltipText() const
 	return LOCTEXT("Tooltip",
 		"Selects what meets a plane. Thickness above 0 adds a second, parallel plane and tests the slab between the two; "
 		"Slide moves the slab across the plane. The plane is Origin and Normal, or every point on the Planes pin (through "
-		"the point, facing along its Z axis; an element that meets any of them is selected). Compare Angle keeps only mesh "
+		"the point, facing along its Z axis; an element that meets any of them is selected). Placement Along Axis puts the "
+		"slab from Start to End along an axis, as fractions of where the tested elements lie plus cm offsets - the measure "
+		"Linear Gradient and Planar Cut use. Compare Angle keeps only mesh "
 		"edges or triangles that meet the plane within Min Angle to Max Angle. Domain starts on Mesh (edges); Mesh (tris), "
 		"GC Bones and Voxels are tested by what stands for them, and Mesh (verts) by position. Invert selects everything else.");
 }
@@ -44,11 +50,12 @@ UPCGUtilsPointSelectorData* UPCGSelectorByPlaneSettings::CreatePointSelector(FPC
 		return nullptr;
 	};
 
-	if (Thickness < 0.0)
+	const bool bAlongAxis = Placement == EPCGUtilsSelectorPlanePlacement::AlongAxis;
+	if (!bAlongAxis && Thickness < 0.0)
 	{
 		return Fail(FText::Format(LOCTEXT("NegativeThickness", "Thickness is {0}; it must be 0 or more."), FText::AsNumber(Thickness)));
 	}
-	if (Thickness > 0.0 && (Slide < -1.0 || Slide > 1.0))
+	if (!bAlongAxis && Thickness > 0.0 && (Slide < -1.0 || Slide > 1.0))
 	{
 		return Fail(FText::Format(LOCTEXT("SlideRange", "Slide is {0}; it must be from -1 to 1."), FText::AsNumber(Slide)));
 	}
@@ -108,6 +115,8 @@ UPCGUtilsPointSelectorData* UPCGSelectorByPlaneSettings::CreatePointSelector(FPC
 	Selector->bCompareAngle = bCompareAngle;
 	Selector->MinAngle = MinAngle;
 	Selector->MaxAngle = MaxAngle;
+	Selector->bAlongAxis = bAlongAxis;
+	Selector->AxisRange = AxisRange;
 
 	const TArray<FPCGTaggedData> Inputs = InContext->InputData.GetInputsByPin(PCGSelectorByPlanePins::PlanesLabel);
 	int32 NumPlanes = 0;
@@ -131,7 +140,12 @@ UPCGUtilsPointSelectorData* UPCGSelectorByPlaneSettings::CreatePointSelector(FPC
 		return Fail(FText::Format(LOCTEXT("NoPlanes", "the Planes pin has {0} data but 0 points, so there is no plane to test. Disconnect it to use Origin and Normal."),
 			FText::AsNumber(Inputs.Num())));
 	}
-	if (Inputs.IsEmpty() && Normal.IsNearlyZero())
+	FText AxisError;
+	if (Inputs.IsEmpty() && bAlongAxis && !PCGUtilsPlanarFitting::ValidateAxis(AxisRange.Axis, LOCTEXT("AxisName", "Axis"), AxisError))
+	{
+		return Fail(AxisError);
+	}
+	if (Inputs.IsEmpty() && !bAlongAxis && Normal.IsNearlyZero())
 	{
 		return Fail(LOCTEXT("ZeroNormal", "Normal is (0, 0, 0); it must have a direction."));
 	}

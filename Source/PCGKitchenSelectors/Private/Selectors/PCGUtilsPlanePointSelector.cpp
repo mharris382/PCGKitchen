@@ -80,6 +80,11 @@ bool UPCGUtilsPlanePointSelectorData::Prepare(FPCGContext* InContext)
 		return false;
 	}
 	Slabs.Reset();
+	if (PlanePoints.IsEmpty() && bAlongAxis)
+	{
+		// Measured on the points each call is given (SelectElements).
+		return true;
+	}
 	if (PlanePoints.IsEmpty())
 	{
 		Slabs.Add(PCGUtilsSelectorPlaneMaths::MakeSlab(Origin, Normal, Thickness, Slide));
@@ -105,7 +110,8 @@ TSharedPtr<const FPCGUtilsPointSelectorOperation> UPCGUtilsPlanePointSelectorDat
 	return MakeShared<PCGUtilsPlanePointSelectorPrivate::FPlaneOperation>(this);
 }
 
-bool UPCGUtilsPlanePointSelectorData::TestElement(const FPCGUtilsElementPoints& Points, int32 First, int32 Num, bool& bOutAngleUnknown) const
+bool UPCGUtilsPlanePointSelectorData::TestElement(const FPCGUtilsElementPoints& Points, int32 First, int32 Num,
+	TConstArrayView<FPCGUtilsSelectorSlab> InSlabs, bool& bOutAngleUnknown) const
 {
 	const TArray<FTransform>& Transforms = Points.GetTransforms();
 	const TArray<FBox>& Bounds = Points.GetLocalBounds();
@@ -119,7 +125,7 @@ bool UPCGUtilsPlanePointSelectorData::TestElement(const FPCGUtilsElementPoints& 
 		}
 	}
 
-	for (const FPCGUtilsSelectorSlab& Slab : Slabs)
+	for (const FPCGUtilsSelectorSlab& Slab : InSlabs)
 	{
 		// How far the element reaches along the normal, and where its middle is.
 		double Low = TNumericLimits<double>::Max();
@@ -198,12 +204,40 @@ bool UPCGUtilsPlanePointSelectorData::SelectElements(const FPCGUtilsElementPoint
 		}
 	}
 
+	TArray<FPCGUtilsSelectorSlab, TInlineAllocator<1>> AxisSlabs;
+	if (bAlongAxis && PlanePoints.IsEmpty())
+	{
+		// The slab of Axis Range on these points: where they lie along Axis is the span its fractions measure.
+		FVector AxisNormal;
+		if (!PCGUtilsPlanarFitting::NormalizeAxis(AxisRange.Axis, AxisNormal))
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("ZeroAxis",
+				"Selector | By Plane: Axis is ({0}, {1}, {2}); it must have a direction."), FText::AsNumber(AxisRange.Axis.X),
+				FText::AsNumber(AxisRange.Axis.Y), FText::AsNumber(AxisRange.Axis.Z)), Context);
+			return false;
+		}
+		PCGUtilsPlanarFitting::FSpan Span;
+		for (const FTransform& Transform : Points.GetTransforms())
+		{
+			Span.Add(FVector::DotProduct(Transform.GetLocation(), AxisNormal));
+		}
+		double Start = 0.0, End = 0.0;
+		PCGUtilsPlanarFitting::ResolveRange(Span, AxisRange.Start, AxisRange.End, Start, End);
+		FPCGUtilsSelectorSlab& Slab = AxisSlabs.AddDefaulted_GetRef();
+		Slab.Origin = FVector::ZeroVector;
+		Slab.Normal = AxisNormal;
+		Slab.Min = FMath::Min(Start, End);
+		Slab.Max = FMath::Max(Start, End);
+	}
+	const TConstArrayView<FPCGUtilsSelectorSlab> UsedSlabs = AxisSlabs.IsEmpty()
+		? TConstArrayView<FPCGUtilsSelectorSlab>(Slabs) : TConstArrayView<FPCGUtilsSelectorSlab>(AxisSlabs);
+
 	OutElementMask.Init(false, Points.NumElements());
 	bool bAngleUnknown = false;
 	for (int32 Element = 0; Element < Points.NumElements(); ++Element)
 	{
 		const int32 Num = Points.GetNumPointsOf(Element);
-		if (Num > 0 && TestElement(Points, Points.GetFirstPoint(Element), Num, bAngleUnknown))
+		if (Num > 0 && TestElement(Points, Points.GetFirstPoint(Element), Num, UsedSlabs, bAngleUnknown))
 		{
 			OutElementMask[Element] = true;
 		}
@@ -227,6 +261,12 @@ void UPCGUtilsPlanePointSelectorData::AddToCrc(FArchiveCrc32& Ar, bool bFullData
 	bool bLocalTouching = bExcludeTouching, bLocalAngle = bCompareAngle;
 	Ar << LocalOrigin << LocalNormal << LocalThickness << LocalSlide << LocalTolerance << LocalMin << LocalMax
 		<< LocalContainment << bLocalTouching << bLocalAngle;
+	bool bLocalAlongAxis = bAlongAxis;
+	Ar << bLocalAlongAxis;
+	if (bAlongAxis)
+	{
+		AxisRange.AddToCrc(Ar);
+	}
 	// The plane points are data dependencies (added by the node), so the base already folded their Crcs in.
 }
 

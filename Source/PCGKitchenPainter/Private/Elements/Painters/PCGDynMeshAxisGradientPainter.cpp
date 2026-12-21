@@ -60,9 +60,11 @@ namespace
 			{
 				return false;
 			}
+			const bool bFixedLength = Shape == EPCGUtilsGradientShape::Linear && Factory->EndMode == EPCGUtilsPlanarEndMode::FixedLength;
 			if (Shape == EPCGUtilsGradientShape::Linear
-				? FMath::IsNearlyEqual(Factory->StartDistance, Factory->EndDistance)
-					&& FMath::IsNearlyEqual(Factory->StartOffset, Factory->EndOffset)
+				? (bFixedLength ? FMath::IsNearlyZero(Factory->EndLength)
+					: FMath::IsNearlyEqual(Factory->StartDistance, Factory->EndDistance)
+						&& FMath::IsNearlyEqual(Factory->StartOffset, Factory->EndOffset))
 				: !(Factory->Radius > Factory->InnerRadius))
 			{
 				return false;
@@ -72,7 +74,7 @@ namespace
 			Axis = Factory->Axis.GetSafeNormal();
 			Origin = Factory->Origin;
 			Start = Shape == EPCGUtilsGradientShape::Linear ? Factory->StartDistance : Factory->InnerRadius;
-			End = Shape == EPCGUtilsGradientShape::Linear ? Factory->EndDistance : Factory->Radius;
+			End = Shape == EPCGUtilsGradientShape::Linear ? (bFixedLength ? Start + Factory->EndLength : Factory->EndDistance) : Factory->Radius;
 			return true;
 		}
 
@@ -105,8 +107,19 @@ namespace
 			{
 				if (Factory->Shape == EPCGUtilsGradientShape::Linear)
 				{
-					Start = Factory->StartDistance * (High - Low) + Factory->StartOffset;
-					End = Factory->EndDistance * (High - Low) + Factory->EndOffset;
+					// The shared planar fitting, measured from the origin: a span of the mesh's length starting at 0.
+					PCGUtilsPlanarFitting::FSpan Span;
+					Span.Add(0.0);
+					Span.Add(High - Low);
+					FPCGUtilsPlanarDistance StartDistance;
+					StartDistance.Fraction = Factory->StartDistance;
+					StartDistance.Offset = Factory->StartOffset;
+					FPCGUtilsPlanarEnd EndDistance;
+					EndDistance.Mode = Factory->EndMode;
+					EndDistance.Fraction = Factory->EndDistance;
+					EndDistance.Offset = Factory->EndOffset;
+					EndDistance.Length = Factory->EndLength;
+					PCGUtilsPlanarFitting::ResolveRange(Span, StartDistance, EndDistance, Start, End);
 				}
 				else
 				{
@@ -240,6 +253,14 @@ void UPCGDynMeshAxisGradientPainterFactoryData::AddToCrc(FArchiveCrc32& Ar, bool
 	{
 		uint8 AlignmentValue = static_cast<uint8>(Alignment);
 		Ar << AlignmentValue;
+	}
+
+	// Only when used, so a Relative gradient keeps the key it had before Fixed Length existed.
+	if (Shape == EPCGUtilsGradientShape::Linear && EndMode == EPCGUtilsPlanarEndMode::FixedLength)
+	{
+		uint8 EndModeValue = static_cast<uint8>(EndMode);
+		float EndLengthValue = EndLength;
+		Ar << EndModeValue << EndLengthValue;
 	}
 }
 
@@ -484,7 +505,15 @@ UPCGUtilsDynMeshFactoryData* UPCGDynMeshAxisGradientPainterProviderSettings::Cre
 			NodeLabel, StaticEnum<EPCGUtilsJustifyFrom>()->GetDisplayNameTextByValue(static_cast<int64>(Alignment))), InContext);
 		return nullptr;
 	}
-	if (Shape == EPCGUtilsGradientShape::Linear && FMath::IsNearlyEqual(UsedStart, UsedEnd)
+	const bool bFixedLength = Shape == EPCGUtilsGradientShape::Linear && EndMode == EPCGUtilsPlanarEndMode::FixedLength;
+	if (bFixedLength && FMath::IsNearlyZero(EndLength))
+	{
+		PCGLog::LogErrorOnGraph(FText::Format(
+			LOCTEXT("ZeroEndLength", "{0}: End Mode is Fixed Length and End Length is {1}; expected a length other than 0."),
+			NodeLabel, FText::AsNumber(EndLength)), InContext);
+		return nullptr;
+	}
+	if (Shape == EPCGUtilsGradientShape::Linear && !bFixedLength && FMath::IsNearlyEqual(UsedStart, UsedEnd)
 		&& (!bAddOffsets || FMath::IsNearlyEqual(StartOffset, EndOffset)))
 	{
 		PCGLog::LogErrorOnGraph(bAddOffsets
@@ -529,6 +558,8 @@ UPCGUtilsDynMeshFactoryData* UPCGDynMeshAxisGradientPainterProviderSettings::Cre
 	Factory->EndDistance = UsedEnd;
 	Factory->StartOffset = bAddOffsets ? StartOffset : 0.0f;
 	Factory->EndOffset = bAddOffsets ? EndOffset : 0.0f;
+	Factory->EndMode = Shape == EPCGUtilsGradientShape::Linear ? EndMode : EPCGUtilsPlanarEndMode::Relative;
+	Factory->EndLength = EndLength;
 	Factory->bInvert = bInvert;
 	Factory->CoordinateSpace = CoordinateSpace;
 	Factory->GradientStart = GradientStart;

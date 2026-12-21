@@ -7,6 +7,7 @@
 #include "Elements/Topology/PCGDynMeshBoolean.h"
 #include "Factories/PCGUtilsDynMeshResultSelectionFactory.h"
 #include "Factories/PCGUtilsDynMeshSelectionFactory.h"
+#include "Geometry/PCGUtilsDynMeshPlanarFitting.h"
 #include "PCGUtilsCustomVersion.h"
 #include "Helpers/PCGUtilsParallelInputs.h"
 #include "MeshTarget/PCGUtilsMeshTargetFunctions.h"
@@ -14,6 +15,7 @@
 #include "PCGPin.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "UDynamicMesh.h"
+#include "Utils/PCGLogErrors.h"
 
 #define LOCTEXT_NAMESPACE "PCGDynMeshPlanarCut"
 
@@ -148,6 +150,7 @@ namespace
 		EPCGUtilsPlaneTransformMode TransformMode = EPCGUtilsPlaneTransformMode::Explicit;
 		FTransform PlaneTransform = FTransform::Identity;
 		FPCGUtilsBoundsRelativeTransformDetails BoundsPlacement;
+		FPCGUtilsPlanarPlacementDetails AxisPlacement;
 		FGeometryScriptMeshPlaneCutOptions Options;
 		bool bOutputSelectors = false;
 		/** Any named Selection Output is enabled: the layer is written whatever the legacy combined pin does. */
@@ -199,6 +202,21 @@ namespace
 				});
 				ResolvedPlane = BoundsPlacement.ComputeTransform(Bounds);
 			}
+			else if (TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis)
+			{
+				bool bPlaced = false;
+				FText Error;
+				Target->ProcessMesh([this, &ResolvedPlane, &bPlaced, &Error](const UE::Geometry::FDynamicMesh3& Mesh)
+				{
+					bPlaced = PCGUtilsDynMeshPlanarFitting::ResolvePlane(Mesh, AxisPlacement, ResolvedPlane, Error);
+				});
+				if (!bPlaced)
+				{
+					PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("AlongAxisFailed", "Planar Cut input {0}: {1}"),
+						FText::AsNumber(Invocation.InputIndex), Error), Invocation.Context);
+					return false;
+				}
+			}
 
 			UGeometryScriptLibrary_MeshBooleanFunctions::ApplyMeshPlaneCut(Target, ResolvedPlane, Options);
 			FPCGUtilsMeshTargetFunctions::RestoreRegion(Handle);
@@ -232,7 +250,8 @@ FText UPCGDynMeshPlanarCutSettings::GetDefaultNodeTitle() const
 FText UPCGDynMeshPlanarCutSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("Tooltip",
-		"Cuts away one side of a DynMesh with an infinite plane. Use an explicit local-space transform, or place "
+		"Cuts away one side of a DynMesh with an infinite plane. Use an explicit local-space transform, place it Along Axis "
+		"(a fraction of the mesh along an axis plus a cm offset, as Linear Gradient measures), or place "
 		"the plane against each target's bounds with Builder-style alignment, asymmetric padding, and a local "
 		"offset/rotation. A DynMesh Selection or connected Selector cuts only that extracted region and reinserts "
 		"the result into the untouched mesh. Output Selectors adds a pin carrying tagged selectors of the result: Cut "
@@ -247,6 +266,7 @@ TSharedPtr<const FPCGUtilsDynMeshProcessOperation> UPCGDynMeshPlanarCutSettings:
 	Operation->TransformMode = TransformMode;
 	Operation->PlaneTransform = PlaneTransform;
 	Operation->BoundsPlacement = BoundsPlacement;
+	Operation->AxisPlacement = AxisPlacement;
 	Operation->Options = Options;
 	Operation->bOutputSelectors = bOutputSelectors;
 	Operation->bLegacySnapshot = bLegacySnapshotSelectors;
@@ -393,6 +413,10 @@ void UPCGDynMeshPlanarCutSettings::AddProcessOperationToCrc(FArchiveCrc32& Ar) c
 	{
 		FTransform LocalTransform = PlaneTransform;
 		Ar << LocalTransform;
+	}
+	else if (TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis)
+	{
+		AxisPlacement.AddToCrc(Ar);
 	}
 	else
 	{

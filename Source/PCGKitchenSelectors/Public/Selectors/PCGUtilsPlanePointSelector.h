@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Selectors/PCGUtilsInBoundsPointSelector.h"
 #include "Selectors/PCGUtilsPointSelector.h"
+#include "Details/PCGUtilsPlanarFitting.h"
 
 #include "PCGUtilsPlanePointSelector.generated.h"
 
@@ -84,6 +85,16 @@ public:
 	UPROPERTY()
 	double MaxAngle = 90.0;
 
+	/**
+	 * On (and no plane points): the slab is Axis Range, measured on the points being tested - from Start to End along
+	 * Axis, as fractions of where those points lie along it plus cm offsets. Origin, Normal, Thickness and Slide unused.
+	 */
+	UPROPERTY()
+	bool bAlongAxis = false;
+
+	UPROPERTY()
+	FPCGUtilsPlanarRangeDetails AxisRange;
+
 	virtual bool Prepare(FPCGContext* InContext) override;
 	virtual TSharedPtr<const FPCGUtilsPointSelectorOperation> CreateOperation(FPCGContext* Context) const override;
 	virtual bool SelectElements(const FPCGUtilsElementPoints& Points, FPCGContext* Context, TBitArray<>& OutElementMask) const override;
@@ -96,7 +107,8 @@ protected:
 
 private:
 	/** Whether the element whose points are Points[First .. First + Num) meets any slab. */
-	bool TestElement(const FPCGUtilsElementPoints& Points, int32 First, int32 Num, bool& bOutAngleUnknown) const;
+	bool TestElement(const FPCGUtilsElementPoints& Points, int32 First, int32 Num, TConstArrayView<FPCGUtilsSelectorSlab> InSlabs,
+		bool& bOutAngleUnknown) const;
 
 	/** Set by Prepare, never changed after. */
 	TArray<FPCGUtilsSelectorSlab> Slabs;

@@ -61,7 +61,7 @@ public:
 	 * object is the space and the bounds for both modes: Mirror Plane is typed in its frame, and Bounds Relative uses
 	 * its bounds (Blender's Mirror Object: mirror this part about that part).
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable, ValidEnumValues="Explicit, BoundsRelative"))
 	EPCGUtilsPlaneTransformMode PlanePlacement = EPCGUtilsPlaneTransformMode::Explicit;
 
 	/** Plane origin and orientation. The plane normal is the transform's local Z axis. */

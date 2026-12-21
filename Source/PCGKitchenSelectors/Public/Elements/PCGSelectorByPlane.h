@@ -13,6 +13,19 @@ namespace PCGSelectorByPlanePins
 	inline const FName PlanesLabel = TEXT("Planes");
 }
 
+/** Where Selector | By Plane's plane comes from when nothing is on the Planes pin. */
+UENUM(BlueprintType)
+enum class EPCGUtilsSelectorPlanePlacement : uint8
+{
+	/** Origin and Normal in world space, with Thickness and Slide for a slab. */
+	Explicit UMETA(DisplayName="Origin and Normal"),
+	/**
+	 * Planar fitting: the slab from Start to End along Axis, as fractions of where the tested elements lie along it plus cm
+	 * offsets - the measure Painter | Linear Gradient and DynMesh | Planar Cut use. End equal to Start is one plane.
+	 */
+	AlongAxis UMETA(DisplayName="Along Axis")
+};
+
 /**
  * Selector | By Plane: selects what meets a plane, or the slab between two parallel planes, and optionally only what
  * meets it within a range of angles. Unlike the other Selector | nodes its Domain starts on Mesh (edges), with edges
@@ -33,22 +46,41 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 #endif
 
-	/** A point the plane passes through, in world space. Not used while the Planes pin has points. */
+	/**
+	 * Origin and Normal: a plane typed in world space, with Thickness and Slide for a slab. Along Axis: the slab from Start
+	 * to End along Axis, measured on what is being tested. Not used while the Planes pin has points.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Plane", meta=(PCG_Overridable))
+	EPCGUtilsSelectorPlanePlacement Placement = EPCGUtilsSelectorPlanePlacement::Explicit;
+
+	/** A point the plane passes through, in world space. Not used while the Planes pin has points. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Plane",
+		meta=(PCG_Overridable, EditCondition="Placement == EPCGUtilsSelectorPlanePlacement::Explicit", EditConditionHides))
 	FVector Origin = FVector::ZeroVector;
 
 	/** The direction the plane faces, in world space. Not used while the Planes pin has points (a point's plane faces along its Z axis). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Plane", meta=(PCG_Overridable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Plane",
+		meta=(PCG_Overridable, EditCondition="Placement == EPCGUtilsSelectorPlanePlacement::Explicit", EditConditionHides))
 	FVector Normal = FVector::ZAxisVector;
 
 	/** 0: one plane. Above 0: a second, parallel plane this far from the first, and the selector tests the slab between them. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Plane", meta=(PCG_Overridable, ClampMin="0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Plane",
+		meta=(PCG_Overridable, ClampMin="0", EditCondition="Placement == EPCGUtilsSelectorPlanePlacement::Explicit", EditConditionHides))
 	double Thickness = 0.0;
 
 	/** Where the slab sits across the plane: -1 the second plane is Thickness below it, 0 the two are centred on it, 1 the second plane is Thickness above it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Plane",
-		meta=(PCG_Overridable, ClampMin="-1", ClampMax="1", EditCondition="Thickness > 0", EditConditionHides))
+		meta=(PCG_Overridable, ClampMin="-1", ClampMax="1", EditCondition="Placement == EPCGUtilsSelectorPlanePlacement::Explicit && Thickness > 0", EditConditionHides))
 	double Slide = 0.0;
+
+	/**
+	 * Along Axis, in world space. Axis: the planes' normal. Start and End: fractions of where the tested elements lie along
+	 * Axis (0 the lowest, 1 the highest) plus cm offsets, or End a fixed length past Start. New nodes start with one plane
+	 * through the middle (Start 0.5, End a Fixed Length of 0); give End a length or a fraction to select a slab.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Plane",
+		meta=(PCG_Overridable, ShowOnlyInnerProperties, EditCondition="Placement == EPCGUtilsSelectorPlanePlacement::AlongAxis", EditConditionHides))
+	FPCGUtilsPlanarRangeDetails AxisRange;
 
 	/**
 	 * What of an element must be in the slab. Any Part: the element reaches it (for one plane, the element crosses or

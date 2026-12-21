@@ -156,6 +156,10 @@ Selects what meets a plane, or the slab between two parallel planes. Built 2026-
   through the point and faces along its Z axis. With several planes, an element that meets any of them is selected.
 - **Thickness** above 0 adds a second, parallel plane that far away, and the selector tests the slab between the two.
   **Slide** places the slab: -1 puts the second plane below the first, 0 centres the two on it, 1 puts it above.
+- **Placement Along Axis** (2026-12-20) uses [planar fitting](PCGUtils/PlanarFitting.md) instead of Origin and Normal.
+  The slab runs from Start to End along Axis. Start and End are fractions of where the tested elements' points lie along
+  Axis, plus cm offsets, or End is a fixed length past Start. These are the same numbers Painter | Linear Gradient and
+  DynMesh | Planar Cut use. New nodes start with one plane through the middle: Start 0.5, End a Fixed Length of 0.
 - **Containment**: Any Part (the element reaches the plane or slab), Fully Inside (all of it lies between the two
   planes), Center (the middle of its points does). **Exclude Touching** (Any Part only) drops an element that only
   touches from outside, such as an edge that ends on the plane; use it when the plane sits exactly on a row of vertices.

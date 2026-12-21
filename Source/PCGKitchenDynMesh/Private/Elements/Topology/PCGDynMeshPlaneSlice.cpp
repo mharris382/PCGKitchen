@@ -9,6 +9,7 @@
 #include "Elements/PCGUtilsDynMeshSpaceHelpers.h"
 #include "Factories/PCGUtilsDynMeshBuilderFactory.h"
 #include "Factories/PCGUtilsDynMeshResultSelectionFactory.h"
+#include "Geometry/PCGUtilsDynMeshPlanarFitting.h"
 #include "MeshTarget/PCGUtilsMeshTargetFunctions.h"
 #include "Operations/MeshPlaneCut.h"
 #include "PCGContext.h"
@@ -129,7 +130,8 @@ FText UPCGDynMeshPlaneSliceSettings::GetNodeTooltipText() const
 	return LOCTEXT("Tooltip",
 		"Cuts a DynMesh along one or more planes and keeps both sides (Geometry Script's Apply Mesh Plane Slice), like "
 		"Blender's Bisect. Plane Source: one plane (typed in Space, or Bounds Relative), evenly spaced planes along an "
-		"axis (by count or spacing, fitted to the bounds), or one plane per point on the Slice Points pin (N to N: point "
+		"axis (by count or spacing, fitted to the bounds), planes Along Axis (any axis, Start to End as fractions of the mesh "
+		"plus cm offsets, shared with Linear Gradient and Planar Cut), or one plane per point on the Slice Points pin (N to N: point "
 		"data i slices mesh i; N to 1: one point data slices every mesh). Gap Width opens a gap, Fill Holes caps the cut, "
 		"Keep removes one side instead (a plane cut), and Edges Only just inserts edges and leaves the mesh connected. "
 		"Planes are applied in order. A DynMesh Selection or connected Selector slices only that triangle region: the "
@@ -248,6 +250,8 @@ TSharedPtr<const FPCGUtilsDynMeshProcessOperation> UPCGDynMeshPlaneSliceSettings
 	Operation->StartOffset = StartOffset;
 	Operation->EndOffset = EndOffset;
 	Operation->PointMatching = PointMatching;
+	Operation->AxisRange = AxisRange;
+	Operation->AxisCount = AxisCount;
 	Operation->Keep = Keep;
 	Operation->bEdgesOnly = bEdgesOnly;
 	Operation->Options = Options;
@@ -364,6 +368,32 @@ bool FPCGUtilsDynMeshPlaneSliceOperation::ResolvePlanes(const FPCGUtilsDynMeshPr
 				return false;
 			}
 			OutPlanes.Add(Plane);
+		}
+	}
+	else if (PlaneSource == EPCGUtilsDynMeshPlaneSliceSource::AlongAxis)
+	{
+		if (AxisCount < 1)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("AxisCount",
+				"{0}: Axis Count is {1}; it must be 1 or more. The input was left unchanged."),
+				PlaneSliceInputText(Invocation), FText::AsNumber(AxisCount)), Context);
+			return false;
+		}
+		// Measured in the mesh's own coordinates, as Planar Cut's Along Axis is.
+		TArray<FTransform> Frames;
+		FText Error;
+		if (!PCGUtilsDynMeshPlanarFitting::ResolvePlanes(BoundsMesh, AxisRange, AxisCount, Frames, Error))
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("AlongAxisFailed", "{0}: {1} The input was left unchanged."),
+				PlaneSliceInputText(Invocation), Error), Context);
+			return false;
+		}
+		OutPlanes.Reserve(Frames.Num());
+		for (const FTransform& Frame : Frames)
+		{
+			FPCGUtilsDynMeshSlicePlane& Plane = OutPlanes.AddDefaulted_GetRef();
+			Plane.Origin = Frame.GetLocation();
+			Plane.Normal = Frame.GetRotation().GetAxisZ();
 		}
 	}
 	else

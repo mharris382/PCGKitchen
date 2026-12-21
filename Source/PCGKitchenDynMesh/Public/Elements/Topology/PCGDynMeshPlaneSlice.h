@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Details/PCGUtilsFittingDetails.h"
+#include "Details/PCGUtilsPlanarFitting.h"
 #include "Elements/Deform/PCGTransformDynMesh.h"
 #include "Elements/PCGUtilsDynMeshProcessBase.h"
 #include "Elements/PCGUtilsDynMeshProcessOperation.h"
@@ -32,7 +33,13 @@ enum class EPCGUtilsDynMeshPlaneSliceSource : uint8
 	/** Several parallel planes along Plane Axis, by Count or by Spacing, placed from the bounds. */
 	EvenlySpaced UMETA(DisplayName = "Evenly Spaced"),
 	/** One plane per point on the Slice Points pin: the point's position and one axis of its rotation. */
-	Points
+	Points,
+	/**
+	 * Axis Count planes along any Axis, from Start to End with both included (one plane sits at Start). Start and End are
+	 * fractions of the mesh's vertices along Axis plus cm offsets, or End a fixed length past Start: the planar fitting
+	 * Painter | Linear Gradient and DynMesh | Planar Cut use, measured in the mesh's own coordinates.
+	 */
+	AlongAxis UMETA(DisplayName = "Along Axis")
 };
 
 /** Evenly Spaced: what fixes the number of planes. */
@@ -115,7 +122,7 @@ public:
 	 * changes (the same mode name and meaning as DynMesh | Planar Cut and DynMesh | Mirror).
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
-		meta=(PCG_Overridable, EditCondition="PlaneSource == EPCGUtilsDynMeshPlaneSliceSource::SinglePlane", EditConditionHides))
+		meta=(PCG_Overridable, ValidEnumValues="Explicit, BoundsRelative", EditCondition="PlaneSource == EPCGUtilsDynMeshPlaneSliceSource::SinglePlane", EditConditionHides))
 	EPCGUtilsPlaneTransformMode PlanePlacement = EPCGUtilsPlaneTransformMode::Explicit;
 
 	/** Plane origin and orientation in Space. The plane normal is the transform's local Z axis. */
@@ -130,7 +137,7 @@ public:
 	 * (see Convert To Local Space).
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
-		meta=(PCG_Overridable, EditCondition="PlaneSource != EPCGUtilsDynMeshPlaneSliceSource::Points", EditConditionHides))
+		meta=(PCG_Overridable, EditCondition="PlaneSource != EPCGUtilsDynMeshPlaneSliceSource::Points && PlaneSource != EPCGUtilsDynMeshPlaneSliceSource::AlongAxis", EditConditionHides))
 	EPCGUtilsDynMeshTransformSpace Space = EPCGUtilsDynMeshTransformSpace::BuilderLocal;
 
 	/**
@@ -209,6 +216,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Points",
 		meta=(PCG_Overridable, EditCondition="PlaneSource == EPCGUtilsDynMeshPlaneSliceSource::Points", EditConditionHides))
 	EPCGUtilsDynMeshPlaneSlicePointMatching PointMatching = EPCGUtilsDynMeshPlaneSlicePointMatching::NToN;
+
+	/**
+	 * Along Axis: Axis is the planes' normal, in the mesh's coordinates. Start and End are where the first and last planes
+	 * sit: fractions of the mesh's vertices along Axis (0 the low end, 1 the high end) plus cm offsets, or End a fixed
+	 * length past Start.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Along Axis",
+		meta=(PCG_Overridable, ShowOnlyInnerProperties, EditCondition="PlaneSource == EPCGUtilsDynMeshPlaneSliceSource::AlongAxis", EditConditionHides))
+	FPCGUtilsPlanarRangeDetails AxisRange;
+
+	/** Along Axis: the number of planes, Start to End with both included. One plane sits at Start. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Along Axis",
+		meta=(PCG_Overridable, ClampMin="1", UIMax="32", EditCondition="PlaneSource == EPCGUtilsDynMeshPlaneSliceSource::AlongAxis", EditConditionHides))
+	int32 AxisCount = 1;
 
 	/**
 	 * Both: every plane cuts the mesh in two and both parts stay. Positive Side / Negative Side: every plane removes
@@ -308,6 +329,8 @@ public:
 	double StartOffset = 0.0;
 	double EndOffset = 0.0;
 	EPCGUtilsDynMeshPlaneSlicePointMatching PointMatching = EPCGUtilsDynMeshPlaneSlicePointMatching::NToN;
+	FPCGUtilsPlanarRangeDetails AxisRange;
+	int32 AxisCount = 1;
 	EPCGUtilsDynMeshPlaneSliceKeep Keep = EPCGUtilsDynMeshPlaneSliceKeep::Both;
 	bool bEdgesOnly = false;
 	FGeometryScriptMeshPlaneSliceOptions Options;
