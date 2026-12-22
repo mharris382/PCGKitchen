@@ -35,14 +35,12 @@ namespace PCGUtilsDynMeshIssuesSelection
 
 UPCGDynMeshIssuesSelectionSettings::UPCGDynMeshIssuesSelectionSettings()
 {
-	SelectionElementType = EPCGUtilsDynMeshSelectionElementType::Triangle;
-	bSupportsMaterializedElementTypeOverride = false;
 }
 #if WITH_EDITOR
 FText UPCGDynMeshIssuesSelectionSettings::GetUndecoratedNodeTitle() const { return LOCTEXT("Title", "Select | Mesh Issues"); }
 FText UPCGDynMeshIssuesSelectionSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("Tooltip", "Find crossing triangles, coplanar overlaps, collapsed faces and optionally thin slivers. Both faces of each intersection are selected. Shared boundary contact is excluded. Emits a reusable Selector or an immediate Selection; never modifies the mesh.");
+	return LOCTEXT("Tooltip", "Find crossing triangles, coplanar overlaps, collapsed faces and optionally thin slivers. Both faces of each intersection are selected. Shared boundary contact is excluded. Emits a reusable Selector (Representation Bound binds it to a mesh); never modifies the mesh.");
 }
 #endif
 TSharedPtr<FPCGUtilsDynMeshSelectionOperation> UPCGDynMeshIssuesSelectionFactoryData::CreateNativeOperationInternal() const

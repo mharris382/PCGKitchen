@@ -101,12 +101,15 @@ public:
 	}
 #endif
 
-	/** Complement the selector after its native result is converted into the consumer's domain. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Output", meta=(PCG_Overridable))
+	/**
+	 * Complement the selector after its native result is converted into the consumer's domain. Declared in this base,
+	 * so it sits at the bottom of Settings, below the node's own settings.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	bool bInvertSelection = false;
 
-	/** Include a target element when any incident source element is selected. Disable for full-inclusion conversion. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Output", AdvancedDisplay, meta=(PCG_Overridable))
+	/** Include shared edges or vertices when converting to a lower dimension. Promotion always requires both endpoints or all three corners or edges. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", AdvancedDisplay, meta=(PCG_Overridable))
 	bool bAllowPartialInclusion = true;
 
 	virtual UPCGUtilsDynMeshFactoryData* CreateFactory(
@@ -129,7 +132,7 @@ protected:
 #endif
 };
 
-/** Unified query counterpart that adds inline Selection materialization to a native-domain Selector. */
+/** Query counterpart for a native-domain Selector: adds the conversion policy to the shared selection query settings. */
 UCLASS(Abstract, BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|DynMesh|Selections")
 class PCGKITCHENDYNMESH_API UPCGUtilsDynMeshDomainSelectionSourceSettings
 	: public UPCGUtilsDynMeshSelectionSourceSettings
@@ -137,8 +140,8 @@ class PCGKITCHENDYNMESH_API UPCGUtilsDynMeshDomainSelectionSourceSettings
 	GENERATED_BODY()
 
 public:
-	/** Include a target element when any incident source element is selected. Disable for full-inclusion conversion. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Output", AdvancedDisplay, meta=(PCG_Overridable))
+	/** Include shared edges or vertices when converting to a lower dimension. Promotion always requires both endpoints or all three corners or edges. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", AdvancedDisplay, meta=(PCG_Overridable))
 	bool bAllowPartialInclusion = true;
 
 	virtual UPCGUtilsDynMeshFactoryData* CreateFactory(

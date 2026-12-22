@@ -59,15 +59,17 @@ struct PCGKITCHEN_API FPathComponentData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= "PCG", meta = (InlineEditConditionToggle))
 	bool bHasPathHeight = false;
 	
+	/** Defaults to 10 so a path whose height was never set still gives Get Path Data a usable PathHeight, not 0. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG" , meta = (DisplayName= "PathHeight",EditCondition="bHasPathHeight"))
-	float Height = 0.0f;
+	float Height = 10.0f;
 	
 	//TODO: use bool flag for gizmo drawing purposes
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= "PCG", meta = (InlineEditConditionToggle))
 	bool bHasPathWidth = false;
 	
+	/** Defaults to 10 so a path whose width was never set still gives Get Path Data a usable PathWidth, not 0. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG" , meta = (DisplayName= "PathWidth",EditCondition="bHasPathWidth"))
-	float PathWidth = 0.0f;
+	float PathWidth = 10.0f;
 	
 	
 	float GetPathDensity() const { return bSetPathDensity ? PathDensity : 1.0f; }
@@ -123,14 +125,16 @@ struct PCGKITCHEN_API FGetPathElementSettingsConfiguration
 
 	
 	
+	/** On by default: Extrude Along Path, Path To Mesh and Path Fracture read @Data.PathHeight by default. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Output", meta = (InlineEditConditionToggle))
-	bool bExtractHeight = false;
+	bool bExtractHeight = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Output", meta = (EditCondition = "bExtractHeight"))
 	FString HeightAttributeName = TEXT("PathHeight");
 	
+	/** On by default: Extrude Along Path and Path Fracture read @Data.PathWidth by default. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Output", meta = (InlineEditConditionToggle))
-	bool bExtractWidth = false;
+	bool bExtractWidth = true;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Output", meta = (EditCondition = "bExtractWidth"))
 	FString WidthAttributeName = TEXT("PathWidth");

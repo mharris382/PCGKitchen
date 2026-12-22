@@ -160,6 +160,8 @@ void UPCGBevelEdgesSettings::GetSelectorOutputs(TArray<FPCGUtilsDynMeshSelectorO
 	// Region values: 1 = edge strips (with the faces closing a strip at a terminator), 2 = corner patches.
 	AddSelectorOutput(OutOutputs, TEXT("BevelFaces"), TEXT("Bevel Faces"), LOCTEXT("BevelFacesOut", "Bound Selector: the new faces the bevel made (its chamfer or round strips and corner patches). Faces natively."),
 		BevelFacesOutput, FPCGUtilsDynMeshLayerRule().AddFaces({ 1, 2 }));
+	AddSelectorOutput(OutOutputs, TEXT("EnclosedFaces"), TEXT("Enclosed Faces"), LOCTEXT("EnclosedFacesOut", "Flat regions fully surrounded by new bevel faces, such as the remaining top of a box after beveling its top rim. Excludes the bevel itself."),
+		EnclosedFacesOutput, FPCGUtilsDynMeshLayerRule().AddEnclosedFaces({ 1, 2 }));
 	// The two rails of a bevel strip cannot be told apart from a face layer (both border the same value-0 faces), so they
 	// are one output.
 	AddSelectorOutput(OutOutputs, TEXT("BevelBorder"), TEXT("Bevel Border"), LOCTEXT("BevelBorderOut", "Bound Selector: the border of the bevel, the edges between the new faces and the rest of the mesh, plus their open edges. Both rails of each strip together (Houdini PolyBevel's offset group). Edges natively."),

@@ -174,14 +174,14 @@ public:
 
 	/**
 	 * Cross-section size along the path's right axis (Y). In @Data mode, a required numeric @Data attribute on each
-	 * path (default @Data.Width). Must be greater than 0.
+	 * path (default @Data.PathWidth, which Get Path Data writes). Must be greater than 0.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (PCG_Overridable))
 	FPCGUtilsInputShorthandDoubleAbs Width;
 
 	/**
 	 * Cross-section size along the path's up axis (Z). In @Data mode, a required numeric @Data attribute on each path
-	 * (default @Data.Height). Must be greater than 0.
+	 * (default @Data.PathHeight, which Get Path Data writes). Must be greater than 0.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (PCG_Overridable))
 	FPCGUtilsInputShorthandDoubleAbs Height;

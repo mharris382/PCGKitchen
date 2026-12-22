@@ -505,6 +505,17 @@ ends touch interior faces (a rim whose two sides are triangulated differently). 
 records every owner; never collapse owners to one bone. Path splitting uses `PCGUtilsAdjacencyOps::SplitIntoChains`
 and the cluster goes through the shared writer in `PCGUtilsClusterInterop`.
 
+### The Internal flag is history; exposure is one library
+
+A face's `Internal` flag records which cut made it, and nothing updates it when the piece on the other side is pruned
+or moved. `PCGUtilsGeometryCollectionSurface::ComputeFaceExposure` / `ReclassifyFaces` derive it from the current
+geometry instead (seven samples per face against visible faces of other pieces that face the opposite way, grid hash,
+`ParallelFor` with one result slot per face). `GC | Update Surface` is the node; any other node that needs "is this face
+exposed now" must call the library, not grow its own test. `GC | Write Attribute` is the way to keep a selection across
+such edits: it writes a Bones attribute on a `DuplicateData` copy (metadata-only, same state), like Apply Points By Bone.
+`ComputeFaceCoverage` is the same kernel (bit-identical exposure) that also records which pieces cover each face; the piece
+provider's `ComputeContacts` (Offset Surface's piece contacts) is built on it, so keep contact rules out of the nodes.
+
 ## PolyGroup layers are the bridge back to DynMesh
 
 `GC To DynMesh` writes two named PolyGroup layers, and both matter:
@@ -526,6 +537,14 @@ around `Fracture()`, clearing Internal so that afterwards Internal means "made b
 operation's `Fracture()` must not read MaterialID or Internal, and a cutter that is told an interior slot must report
 it in `GetForcedInteriorMaterial()`. The test `PCGUtils.Fracture.FaceLayers.LaterCuts` compares every face against the
 same chain without layers; add new cutters to its list.
+
+The carrier also runs when a bone remembers an interior material (`PCGUtilsGeometryCollectionMaterials`, written by
+`GC | Set Materials`), with or without layers. That slot beats the cutter's own choice and new bones inherit it.
+Per-bone values of our own (interior slot, density) are stored so that 0 means "not set", because the engine zeroes
+elements added after the attribute exists. Keep that for any new one.
+
+`GC | Pack` is `GC | Bones To Points` plus a mesh per point. The mesh store, its lifetime and the caching rule (Pack
+nodes are never cacheable) are in `PCGUtilsPackedDynMesh` (PCGKitchenDynMeshCore) and `Docs/PCGUtilsDynMesh/PackUnpack.md`.
 
 Note `AppendWithOffsets` only carries attributes the destination already has - call `EnableMatchingAttributes`
 first or the layers silently vanish.

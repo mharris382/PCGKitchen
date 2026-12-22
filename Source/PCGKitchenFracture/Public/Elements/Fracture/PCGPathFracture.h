@@ -89,6 +89,7 @@ public:
 #endif
 
 	virtual void PostLoad() override;
+	virtual void Serialize(FArchive& Ar) override;
 
 	/** What a closed path cuts: a channel along the loop, or everything the loop encloses. Open paths always cut a channel. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Cutter", meta=(PCG_Overridable))
@@ -101,19 +102,19 @@ public:
 	/**
 	 * The channel's full width at the path (not the half width), in cm. A constant, or in Attribute mode a number read
 	 * from each path point and blended between points; an @Data attribute gives one width per path. Optional attribute;
-	 * every value must be more than 0. Spline paths have no points, so they need the constant.
+	 * every value must be more than 0. The default attribute, @Data.PathWidth, is the one Get Path Data writes. Spline paths have no points, so they need the constant.
 	 * Not used by a closed path in Filled mode.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Cutter", meta=(PCG_Overridable))
-	FPCGUtilsPointShorthandDoubleAbs Width = FPCGUtilsPointShorthandDoubleAbs(10.0, TEXT("CutWidth"));
+	FPCGUtilsPointShorthandDoubleAbs Width = FPCGUtilsPointShorthandDoubleAbs(10.0, TEXT("@Data.PathWidth"));
 
 	/**
 	 * How far the cut goes below the path along the cut direction, in cm. A constant, or in Attribute mode a number
 	 * read from each path point and blended between points; an @Data attribute gives one depth per path. Optional
-	 * attribute; every value must be more than 0. To cut right through, give a depth larger than the material.
+	 * attribute (default @Data.PathHeight, which Get Path Data writes); every value must be more than 0. To cut right through, give a depth larger than the material.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Cutter", meta=(PCG_Overridable))
-	FPCGUtilsPointShorthandDoubleAbs Depth = FPCGUtilsPointShorthandDoubleAbs(20.0, TEXT("CutDepth"));
+	FPCGUtilsPointShorthandDoubleAbs Depth = FPCGUtilsPointShorthandDoubleAbs(20.0, TEXT("@Data.PathHeight"));
 
 	/**
 	 * How far the cutter rises above the path, in cm, with straight sides. A path lying exactly on a surface needs

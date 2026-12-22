@@ -521,8 +521,8 @@ namespace PCGUtilsDynMeshDisplay
 		{
 			Display.Kind = TEXT("DynMesh Selector (Bound)");
 			const UPCGDynMeshRegionLayerSelectionFactoryData* Region = Cast<UPCGDynMeshRegionLayerSelectionFactoryData>(Bound);
-			// A named Selection Output (or a legacy outline / rim) is drawn in its own element type: edges for an outline.
-			const EGeometryElementType ShownType = Region ? Region->GetNaturalElementType() : EGeometryElementType::Face;
+			// Honor the output row first. Only Auto falls back to the natural domain (edges for an outline).
+			const EGeometryElementType ShownType = PCGUtilsDynMeshBoundSelectors::GetOwnElementType(Bound).Get(EGeometryElementType::Face);
 			Display.AddSummary(TEXT("Kind"), Display.Kind);
 			if (Region && !Region->SourceNode.IsEmpty()) { Display.AddSummary(TEXT("Node"), Region->SourceNode); }
 			if (Region && !Region->OutputLabel.IsNone()) { Display.AddSummary(TEXT("Output"), Region->OutputLabel.ToString()); }

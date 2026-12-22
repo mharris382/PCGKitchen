@@ -21,6 +21,7 @@
 #include "Materials/MaterialInterface.h"
 #include "MeshQueries.h"
 #include "PCGContext.h"
+#include "PCGUtilsCustomVersion.h"
 #include "PCGPin.h"
 #include "PCGUtilsFracture.h"
 #include "Spatial/FastWinding.h"
@@ -384,6 +385,21 @@ void UPCGPathFractureFactoryData::ComputeBoneAttributes(const FGeometryCollectio
 }
 
 // --- Settings --------------------------------------------------------------------------------------------
+
+void UPCGPathFractureSettings::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FPCGUtilsCustomVersion::GUID);
+	// The attribute names before they matched Get Path Data. They were defaults and so never saved; a saved name, if
+	// any, replaces them as properties load. Only for real loads of saved data.
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
+		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&
+		Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::PathSizeAttributeDefaults)
+	{
+		Width.Attribute.Update(TEXT("CutWidth"));
+		Depth.Attribute.Update(TEXT("CutDepth"));
+	}
+	Super::Serialize(Ar);
+}
 
 void UPCGPathFractureSettings::PostLoad()
 {

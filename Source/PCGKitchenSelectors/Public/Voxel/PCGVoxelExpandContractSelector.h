@@ -75,8 +75,7 @@ public:
 	virtual FName GetDefaultNodeName() const override { return TEXT("VoxelExpandContractSelector"); }
 	virtual FText GetUndecoratedNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
-	virtual bool ShouldDrawNodeCompact() const override { return true; }
-	virtual bool ShouldShowCompactNodeTitle() const override { return true; }
+	// Full size (compact until 2026-12-21): with the Random options it has override pins, and a compact node hides pin labels.
 	/** Toggling Contract changes the title, which needs the node widget rebuilt. */
 	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;

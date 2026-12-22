@@ -76,9 +76,9 @@ class PCGKITCHENDYNMESH_API UPCGSelectSelfOcclusionSettings : public UPCGUtilsDy
 public:
 	UPCGSelectSelfOcclusionSettings()
 	{
-		Representation = EPCGUtilsDynMeshSelectionRepresentation::Selection;
-		SelectionElementType = EPCGUtilsDynMeshSelectionElementType::Vertex;
-		bSupportsMaterializedElementTypeOverride = false;
+		// Saved graphs stored no Representation while it was this class default (the materialized Selection), so they
+		// load as Bound, its replacement. Placing from the palette sets Selector (ApplyRepresentationPreset).
+		Representation = EPCGUtilsDynMeshSelectionRepresentation::Bound;
 	}
 
 #if WITH_EDITOR
@@ -128,10 +128,4 @@ public:
 		FPCGContext* InContext, UPCGUtilsDynMeshFactoryData* InFactory = nullptr) const override;
 
 protected:
-	virtual UE::Geometry::EGeometryElementType GetMaterializedElementType() const override
-	{
-		return ElementType == EPCGDynMeshSelfOcclusionElementType::Vertex
-			? UE::Geometry::EGeometryElementType::Vertex
-			: UE::Geometry::EGeometryElementType::Face;
-	}
 };

@@ -244,6 +244,21 @@ struct PCGKITCHENCORE_API FPCGUtilsCustomVersion
 		 */
 		BrickFractureMortar,
 
+		/**
+		 * Path sizes default to the attributes Get Path Data writes (2026-12-21): Extrude Along Path Width / Height read
+		 * @Data.PathWidth / @Data.PathHeight, Path To Mesh Thickness @Data.PathHeight, Path Fracture Width / Depth
+		 * @Data.PathWidth / @Data.PathHeight. Nodes saved before this keep the names they had (@Data.Width, @Data.Height,
+		 * @Data.Thickness, CutWidth, CutDepth), which were defaults and so never saved.
+		 */
+		PathSizeAttributeDefaults,
+
+		/**
+		 * DynMesh | Offset Surface gained Limit (Clamp for new nodes), Piece Contacts (Hold Unselected for new nodes) and
+		 * Allow Piece Overlap (off for new nodes) (2026-12-21). Nodes saved before this load with Limit Off (Warn), Move All
+		 * and overlap allowed, which is what they did.
+		 */
+		OffsetSurfaceContactsAndLimits,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

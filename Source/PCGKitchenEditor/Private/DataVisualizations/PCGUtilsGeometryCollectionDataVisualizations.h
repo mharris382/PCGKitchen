@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DataVisualizations/PCGUtilsDisplayDataVisualization.h"
+#include "Data/PCGGeometryCollectionData.h"
 #include "DataVisualizations/PCGUtilsGeometryCollectionDisplay.h"
 
 /**
@@ -11,8 +12,9 @@
  * computed by PCGUtilsGeometryCollectionDisplay; how it is drawn is TPCGUtilsDisplayDataVisualization:
  *
  *  - Data viewport (inspect): a GC's leaf pieces at rest, one stable colour per piece, with wireframe.
- *  - Attribute list (inspect): Summary (counts, hierarchy, bounds, materials, attribute groups), Data (the GC's @Data
- *    attributes) and Bones (one row per bone, capped at PCGUtilsGeometryCollectionDisplay::MaxBoneRows).
+ *  - Attribute list (inspect): Bones (one row per bone, capped at PCGUtilsGeometryCollectionDisplay::MaxBoneRows; listed
+ *    first and opened by default for a GC), Summary (counts, hierarchy, bounds, materials, attribute groups) and Data
+ *    (the GC's @Data attributes).
  *  - Level viewport (debug): the same coloured pieces at the target actor, through the engine's DynMesh debug display.
  *
  * GC Selectors and Fracture operations are rules with no collection of their own: they show their settings only.
@@ -30,4 +32,6 @@ protected:
 	virtual PCGUtilsGeometryCollectionDisplay::FDisplay BuildDisplayFor(const UPCGData* Data) const override { return PCGUtilsGeometryCollectionDisplay::BuildDisplay(Data); }
 	virtual UPCGParamData* MakeTableFor(const PCGUtilsGeometryCollectionDisplay::FDisplay& Display) const override { return PCGUtilsGeometryCollectionDisplay::MakeTable(Display); }
 	virtual FString GetElementsDomainName() const override { return TEXT("Bones"); }
+	/** A GC opens on Bones, listed first: the rows inspected most. Selectors and Fracture operations keep Summary first. */
+	virtual bool ShowElementsFirst(const UPCGData* Data) const override { return Data && Data->IsA<UPCGGeometryCollectionData>(); }
 };

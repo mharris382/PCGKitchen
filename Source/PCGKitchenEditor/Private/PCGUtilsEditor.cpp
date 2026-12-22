@@ -9,6 +9,7 @@
 #include "Data/Registry/PCGDataTypeRegistry.h"
 #include "Factories/PCGUtilsDynMeshBuilderFactory.h"
 #include "Factories/PCGUtilsDynMeshPainterFactory.h"
+#include "Factories/PCGUtilsDynMeshResultSelectionFactory.h"
 #include "Factories/PCGUtilsDynMeshSelectionFactory.h"
 #include "Factories/PCGUtilsDynMeshVertexValueFactory.h"
 #include "Factories/PCGUtilsFractureFactory.h"
@@ -70,6 +71,17 @@ void FPCGUtilsEditor::RegisterPinIcons()
 					? FPCGUtilsEditorStyle::SelectionFactoryInputPinIcon
 					: FPCGUtilsEditorStyle::SelectionFactoryOutputPinIcon);
 
+			return MakeTuple(Brush, Brush);
+		});
+
+	// A Bound Selector (Select | Bind, a topology Result, the Selected output) knows its geometry: the solid box, in either
+	// direction and whether wired or not. It is a child of the DynMesh Selector type, and the registry puts children first,
+	// so it wins over the hollow rule above; a union of bound and plain Selectors resolves to the parent (hollow).
+	FPCGModule::GetMutableDataTypeRegistry().RegisterPinIconsFunction(
+		FPCGUtilsDynMeshBoundSelectionFactoryDataTypeInfo::AsId(),
+		[](const FPCGDataTypeIdentifier&, const FPCGPinProperties&, const bool)
+		{
+			const FSlateBrush* Brush = FPCGUtilsEditorStyle::Get().GetBrush(FPCGUtilsEditorStyle::BoundSelectionPinIcon);
 			return MakeTuple(Brush, Brush);
 		});
 
@@ -183,6 +195,8 @@ void FPCGUtilsEditor::UnregisterPinIcons()
 		return;
 	}
 
+	FPCGModule::GetMutableDataTypeRegistry().UnregisterPinIconsFunction(
+		FPCGUtilsDynMeshBoundSelectionFactoryDataTypeInfo::AsId());
 	FPCGModule::GetMutableDataTypeRegistry().UnregisterPinIconsFunction(
 		FPCGUtilsDynMeshSelectionFactoryDataTypeInfo::AsId());
 	FPCGModule::GetMutableDataTypeRegistry().UnregisterPinIconsFunction(

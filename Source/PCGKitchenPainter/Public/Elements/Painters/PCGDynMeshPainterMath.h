@@ -70,8 +70,7 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FString GetAdditionalTitleInformation() const override;
-	virtual bool ShouldDrawNodeCompact() const override { return true; }
-	virtual bool ShouldShowCompactNodeTitle() const override { return true; }
+	// Full size on purpose: the Base / Blend / Mask pin labels say which side is which, and a compact node hides every pin label.
 #endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))

@@ -34,6 +34,49 @@ struct FPCGUtilsDynMeshPiece
 	UPCGDynamicMeshData* MeshData = nullptr;
 	/** Names the piece in messages: "bone 12". */
 	FText Label;
+	/**
+	 * Set by the operation (through its outcome) before GiveBack: the whole piece is to be removed from the data. A
+	 * provider that cannot remove pieces refuses the give-back with an error naming the piece.
+	 */
+	bool bRemove = false;
+	/**
+	 * Set by the operation before GiveBack: triangle IDs of the working mesh to hide (the provider keeps them but stops
+	 * drawing them). The triangles themselves must still be the ones handed out.
+	 */
+	TArray<int32> HiddenTriangles;
+};
+
+/**
+ * What lies against one face of a piece, from the provider's own contact test (for a GC, the exposure test of
+ * PCGUtilsGeometryCollectionSurface: samples of the face covered by faces of other pieces facing the other way).
+ */
+enum class EPCGUtilsDynMeshPieceFaceContact : uint8
+{
+	/** Not tested: a hidden or degenerate face. */
+	None,
+	/** No other piece lies against it. */
+	Exposed,
+	/** Covered, and only by pieces this run also processes (in the session). */
+	Session,
+	/** Covered, at least in part, by a piece this run does not process. Mixed coverage counts as Other. */
+	Other,
+};
+
+/** Tolerances of the contact test, in the data's own space. Validated by the operation before it asks. */
+struct FPCGUtilsDynMeshPieceContactRequest
+{
+	double DistanceTolerance = 0.1;
+	double NormalToleranceDegrees = 10.0;
+	/** Fraction of a face's samples that must be covered; 0 means any covered sample counts. */
+	double CoverageThreshold = 0.0;
+};
+
+/** One piece's contacts, indexed by triangle ID of the working mesh Take hands out. */
+struct FPCGUtilsDynMeshPieceContacts
+{
+	TArray<EPCGUtilsDynMeshPieceFaceContact> Faces;
+	/** For Session faces: the session index of the piece covering most of the face's samples (ties: lower index). INDEX_NONE otherwise. */
+	TArray<int32> Neighbour;
 };
 
 /** One input's pieces, from Open to Publish. */
@@ -53,6 +96,17 @@ public:
 	 * time. False with OutError naming the piece and the failed rule; the piece then keeps its input geometry.
 	 */
 	virtual bool GiveBack(FPCGContext* Context, int32 Index, const FPCGUtilsDynMeshPiece& Piece, FText& OutError) = 0;
+
+	/**
+	 * Which other pieces lie against each face of every piece, from the input as it was opened (before any piece was
+	 * changed). OutContacts gets one entry per session index. Executing thread, after every Take and before any
+	 * GiveBack. False: this data cannot say (the default); nothing is logged.
+	 */
+	virtual bool ComputeContacts(FPCGContext* Context, const FPCGUtilsDynMeshPieceContactRequest& Request,
+		TArray<FPCGUtilsDynMeshPieceContacts>& OutContacts)
+	{
+		return false;
+	}
 
 	/**
 	 * The result for this input: the input, with the pieces given back so far changed. Called once, on the executing

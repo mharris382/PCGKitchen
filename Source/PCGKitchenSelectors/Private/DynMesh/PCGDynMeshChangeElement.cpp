@@ -81,7 +81,7 @@ void UPCGDynMeshChangeElementFactoryData::AddToCrc(FArchiveCrc32& Ar, bool bFull
 
 UPCGDynMeshChangeElementSettings::UPCGDynMeshChangeElementSettings()
 {
-	// A conversion is a deferred Selector by default; Representation can still materialize it.
+	// A conversion is a Selector by default (Representation Bound binds it to a mesh).
 	OperationMode = EPCGUtilsDynMeshSelectionOperationMode::Selector;
 }
 
@@ -106,8 +106,8 @@ FText UPCGDynMeshChangeElementSettings::GetNodeTooltipText() const
 	return LOCTEXT("Tooltip",
 		"Select | Change Element: the same selection as another element type. ● vertices, △ edges, ▲ triangles. The input "
 		"is converted to the target type and the output is fixed to it, so a consumer of another type converts it again: "
-		"triangles ➔ ● then read as triangles grows the selection by its corners' neighbours. Allow Partial Inclusion "
-		"(Advanced) says whether an element only partly in the input counts.");
+		"an edge needs both endpoints and a triangle needs all three vertices or all three edges. Allow Partial Inclusion "
+		"(Advanced) includes shared boundaries when converting to a lower dimension.");
 }
 
 TArray<FPCGPreConfiguredSettingsInfo> UPCGDynMeshChangeElementSettings::GetPreconfiguredInfo() const
@@ -169,12 +169,6 @@ UPCGUtilsDynMeshSelectionFactoryData* UPCGDynMeshChangeElementSettings::CreateDe
 	Factory->SelectionDomain = ChangeElementDomain(Target);
 	Factory->bAllowPartialInclusion = bAllowPartialInclusion;
 	return Factory;
-}
-
-UE::Geometry::EGeometryElementType UPCGDynMeshChangeElementSettings::GetMaterializedOutputElementType(
-	const UPCGDynamicMeshSelectionData*) const
-{
-	return ChangeElementType(Target);
 }
 
 #if WITH_EDITOR

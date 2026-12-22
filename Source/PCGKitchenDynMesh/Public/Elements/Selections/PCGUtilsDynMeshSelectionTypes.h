@@ -6,19 +6,22 @@
 
 #include "PCGUtilsDynMeshSelectionTypes.generated.h"
 
-/** Public representation produced by a unified DynMesh selection element. */
+/**
+ * What a DynMesh selection node outputs. Bound replaced the materialized Selection on 2026-12-21 (the ini redirects
+ * Selection to Bound, so saved graphs load as Bound).
+ */
 UENUM()
 enum class EPCGUtilsDynMeshSelectionRepresentation : uint8
 {
-	Selector UMETA(DisplayName="Selector (Deferred)"),
-	Selection UMETA(DisplayName="Selection (Materialized)")
+	Selector UMETA(DisplayName="Selector", ToolTip="A rule Selector: composes without a mesh and selects on whatever mesh a node uses it on."),
+	Bound UMETA(DisplayName="Bound", ToolTip="The Selector bound to each DynMesh or Builder on the Mesh pin: shorthand for this node followed by Select | Bind.")
 };
 
 /**
  * Which element type a selector tests, independent of the element type that consumes it.
  * The selector tests that element type using that element's own data, then its result converts to the
- * consumer's element type with the usual conversion rules (Allow Partial Inclusion where the node has it, else
- * "any incident element").
+ * consumer's element type. Promotion requires both endpoints or all three vertices or edges.
+ * Allow Partial Inclusion controls shared boundaries when converting to a lower dimension.
  */
 UENUM(BlueprintType)
 enum class EPCGUtilsDynMeshSelectorDomain : uint8

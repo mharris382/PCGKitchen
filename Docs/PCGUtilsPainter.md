@@ -1,4 +1,6 @@
-# PCGUtilsPainter
+# PCGKitchenPainter API and target reference
+
+Start with [procedural masks and material variation](Painter.md) for gradient recipes, atlas sampling and Painter reuse across consumers.
 
 The Painter feature family — reusable procedural scalar/color field expressions and the nodes that apply them to
 geometry. Extracted from `PCGUtilsDynMesh` into its own module because the family is growing and now targets

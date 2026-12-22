@@ -67,6 +67,8 @@ class PCGKITCHENDYNMESH_API UPCGDynMeshMergeSettings : public UPCGUtilsSettingsB
 
 public:
 #if WITH_EDITOR
+	/** The mesh glyph next to an input that takes DynMesh data and Builders (PCGUtilsDynMeshPinBadge). */
+	virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const override;
 	virtual FName GetDefaultNodeName() const override { return TEXT("DynMeshMerge"); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;

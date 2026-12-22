@@ -151,10 +151,15 @@ const FPCGDataTypeBaseId& UPCGDynMeshCombinePaintersProviderSettings::GetFactory
 
 TArray<FPCGPinProperties> UPCGDynMeshCombinePaintersProviderSettings::InputPinProperties() const
 {
+	const FText ChannelTooltips[4] = {
+		LOCTEXT("RTooltip", "R: the Painter for the red channel. Optional; unconnected leaves red unspecified."),
+		LOCTEXT("GTooltip", "G: the Painter for the green channel. Optional; unconnected leaves green unspecified."),
+		LOCTEXT("BTooltip", "B: the Painter for the blue channel. Optional; unconnected leaves blue unspecified."),
+		LOCTEXT("ATooltip", "A: the Painter for the alpha channel. Optional; unconnected leaves alpha unspecified.")};
 	TArray<FPCGPinProperties> Pins;
-	for (const FName ChannelPin : ChannelPins)
+	for (int32 Channel = 0; Channel < 4; ++Channel)
 	{
-		Pins.Emplace(ChannelPin, FPCGUtilsDynMeshPainterFactoryDataTypeInfo::AsId(), false, false);
+		Pins.Emplace(ChannelPins[Channel], FPCGUtilsDynMeshPainterFactoryDataTypeInfo::AsId(), false, false, ChannelTooltips[Channel]);
 	}
 	return Pins;
 }

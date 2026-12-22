@@ -404,7 +404,8 @@ UPCGDynMeshPathToMeshSettings::UPCGDynMeshPathToMeshSettings()
 	UpDirection.Constant = FVector::UpVector;
 	UpDirection.Attribute.Update(TEXT("@Data.Normal"));
 	Thickness.Constant = 0.0;
-	Thickness.Attribute.Update(TEXT("@Data.Thickness"));
+	// The height Get Path Data writes, so a path from it gives the solid its thickness with no renaming.
+	Thickness.Attribute.Update(TEXT("@Data.PathHeight"));
 	InsetAmount.Constant = 10.0;
 	InsetAmount.Attribute.Update(TEXT("@Data.InsetAmount"));
 	VertexColorSource.SetPointProperty(EPCGPointProperties::Color);
@@ -413,6 +414,13 @@ UPCGDynMeshPathToMeshSettings::UPCGDynMeshPathToMeshSettings()
 void UPCGDynMeshPathToMeshSettings::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPCGUtilsCustomVersion::GUID);
+	// The attribute name before it matched Get Path Data; a saved name, if any, replaces it as properties load.
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
+		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&
+		Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::PathSizeAttributeDefaults)
+	{
+		Thickness.Attribute.Update(TEXT("@Data.Thickness"));
+	}
 	// Convert World To Actor Local is on by default now. A node saved before that had it off unless it says otherwise,
 	// and an off value was the default then and so was never saved: set it before the saved properties are read. Only
 	// for real loads of saved data: duplication and undo carry current values. The old switch is hidden now and

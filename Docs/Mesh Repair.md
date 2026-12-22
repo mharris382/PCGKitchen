@@ -19,9 +19,9 @@ attributes. Missing or mistyped attributes produce a graph error; they never sil
 
 ## Inspect before repairing
 
-Set `Select | Mesh Issues` to **Selection** representation and connect the mesh to **Candidates** to inspect
-the detected triangle cluster. **Selector** representation produces the same predicate for another node's
-Selector pin. Face membership adapts to vertex and edge consumers; inversion uses the shared selector rules.
+Set `Select | Mesh Issues` to **Bound** representation (Advanced) and connect the mesh to **Mesh**, then inspect
+the output (A) to see the detected triangle cluster on the mesh. **Selector** representation produces the same
+predicate for another node's Selector pin. Face membership adapts to vertex and edge consumers; inversion uses the shared selector rules.
 
 For the first repair attempt, connect the whole mesh directly to Repair Mesh. A Selection or Selector is a hard
 limit on edited faces. A narrowly selected set of bad faces may not include enough surrounding faces to repair

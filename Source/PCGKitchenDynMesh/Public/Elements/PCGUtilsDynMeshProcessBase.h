@@ -51,6 +51,8 @@ public:
 	UPCGUtilsDynMeshProcessBaseSettings();
 
 #if WITH_EDITOR
+	/** The mesh glyph next to an input that takes DynMesh data and Builders (PCGUtilsDynMeshPinBadge). */
+	virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const override;
 	virtual EPCGSettingsType GetType() const override
 	{
 		return PCGUtilsSettingsCategories::DynMeshCategoryForClass(GetClass());

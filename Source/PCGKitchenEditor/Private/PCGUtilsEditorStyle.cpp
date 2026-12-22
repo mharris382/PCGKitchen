@@ -2,6 +2,7 @@
 
 #include "Brushes/SlateImageBrush.h"
 #include "DynMesh/PCGDynMeshExpandContractSelection.h"
+#include "Elements/PCGUtilsDynMeshPinBadge.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "Styling/AppStyle.h"
@@ -13,6 +14,7 @@ TSharedPtr<FSlateStyleSet> FPCGUtilsEditorStyle::StyleInstance;
 
 const FName FPCGUtilsEditorStyle::SelectionFactoryInputPinIcon(TEXT("PCGUtils.Pin.IN_SelectionFactory"));
 const FName FPCGUtilsEditorStyle::SelectionFactoryOutputPinIcon(TEXT("PCGUtils.Pin.OUT_SelectionFactory"));
+const FName FPCGUtilsEditorStyle::BoundSelectionPinIcon(TEXT("PCGUtils.Pin.BoundSelection"));
 const FName FPCGUtilsEditorStyle::PainterFactoryInputPinIcon(TEXT("PCGUtils.Pin.IN_PainterFactory"));
 const FName FPCGUtilsEditorStyle::PainterFactoryOutputPinIcon(TEXT("PCGUtils.Pin.OUT_Painter"));
 const FName FPCGUtilsEditorStyle::PrimitiveFactoryInputPinIcon(TEXT("PCGUtils.Pin.IN_PrimitiveFactory"));
@@ -32,6 +34,7 @@ void FPCGUtilsEditorStyle::Initialize()
 	StyleInstance = Create();
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleInstance);
 	AddCompactNodeIconsToPCGEditorStyle();
+	AddPinBadgesToAppStyle();
 }
 
 void FPCGUtilsEditorStyle::Shutdown()
@@ -69,6 +72,10 @@ TSharedRef<FSlateStyleSet> FPCGUtilsEditorStyle::Create()
 	Style->Set(SelectionFactoryOutputPinIcon,
 		new FSlateVectorImageBrush(
 			Style->RootToContentDir(TEXT("Icons/PCGUtils_Pin_OUT_SelectionFactory"), TEXT(".svg")),
+			FVector2D(22.0f, 22.0f)));
+	Style->Set(BoundSelectionPinIcon,
+		new FSlateVectorImageBrush(
+			Style->RootToContentDir(TEXT("Icons/PCGUtils_Pin_BoundSelection"), TEXT(".svg")),
 			FVector2D(22.0f, 22.0f)));
 	Style->Set(PainterFactoryInputPinIcon,
 		new FSlateVectorImageBrush(
@@ -259,4 +266,31 @@ void FPCGUtilsEditorStyle::RegisterActionIcons(const TSharedRef<FSlateStyleSet>&
 	ActionIconButton.SetPressed(Brush);
 
 	Style->Set("PCGUtils.ActionIcon", ActionIconButton);
+}
+
+TArray<FName> FPCGUtilsEditorStyle::GetPinBadgeBrushNames()
+{
+	return PCGUtilsDynMeshPinBadge::GetAllBrushNames();
+}
+
+void FPCGUtilsEditorStyle::AddPinBadgesToAppStyle()
+{
+	// SPCGEditorGraphNodePin builds the extra pin icon with FAppStyle::GetBrush(Name), so a brush only in our own set would
+	// draw as the missing-resource checker. Same ownership rule as the compact icons: added once under names only
+	// PCGKitchen uses (PCGKitchen.PinBadge.*), never replacing a brush that already resolves, so a module reload neither
+	// replaces nor leaks one. The app style owns and frees them; FSlateStyleSet has no removal API.
+	if (!StyleInstance.IsValid())
+	{
+		return;
+	}
+	FSlateStyleSet& AppStyle = const_cast<FSlateStyleSet&>(static_cast<const FSlateStyleSet&>(FAppStyle::Get()));
+	const FString File = StyleInstance->RootToContentDir(TEXT("Icons/PCGUtils_Pin_IN_DynMesh"), TEXT(".svg"));
+	using PCGUtilsDynMeshPinBadge::EState;
+	for (const EState State : {EState::Unconnected, EState::DynMesh, EState::Builder, EState::Mixed})
+	{
+		const FName Name = PCGUtilsDynMeshPinBadge::GetBrushName(State);
+		if (AppStyle.GetOptionalBrush(Name, nullptr, nullptr)) { continue; }
+		// The widget multiplies this tint by the pin text colour (white, dimmed on an unused pin).
+		AppStyle.Set(Name, new FSlateVectorImageBrush(File, FVector2D(16.0f, 16.0f), PCGUtilsDynMeshPinBadge::GetTint(State)));
+	}
 }

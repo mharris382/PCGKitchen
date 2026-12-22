@@ -88,8 +88,8 @@ public:
 	double MatchFraction = 0.5;
 
 	/**
-	 * Mesh domains, when the consumer asks for another element type than the one tested: on, an element is selected
-	 * when any incident tested element is (a vertex of any selected triangle); off, only when every one is.
+	 * Include shared boundaries when converting faces to edges or vertices, or edges to vertices.
+	 * An edge always requires both endpoints and a triangle always requires all three vertices or edges.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", AdvancedDisplay,
 		meta=(PCG_Overridable, DisplayPriority="8", EditConditionHides, EditCondition=

@@ -39,8 +39,8 @@ public:
 
 	/**
 	 * Only used with a fixed Selection Domain (a Selector | node set to Mesh (tris), (edges) or (verts)), when the
-	 * consumer asks for another element type: on, an element is selected when any incident tested element is; off,
-	 * only when every one is.
+	 * consumer asks for a lower-dimensional element. Includes shared boundaries if enabled.
+	 * Promotion always requires complete elements.
 	 */
 	UPROPERTY()
 	bool bAllowPartialInclusion = true;

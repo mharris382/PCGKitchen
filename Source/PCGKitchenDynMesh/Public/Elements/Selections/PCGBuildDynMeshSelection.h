@@ -23,6 +23,8 @@ class PCGKITCHENDYNMESH_API UPCGBuildDynMeshSelectionSettings
 
 public:
 #if WITH_EDITOR
+	/** The mesh glyph next to an input that takes DynMesh data and Builders (PCGUtilsDynMeshPinBadge). */
+	virtual bool GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const override;
 	virtual FName GetDefaultNodeName() const override { return TEXT("BuildDynMeshSelection"); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;

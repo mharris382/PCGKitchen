@@ -40,9 +40,9 @@ protected:
 
 /**
  * Select | AND, Select | OR, Select | NOT: combines DynMesh Selectors. AND and OR take any number on the Selectors
- * pin, NOT exactly one. Has the DynMesh selection node's Selection Domain, Invert and Representation (a Selector,
- * or a Selection evaluated against Candidates), and stays bound when fed a bound Selector (gold output, bound to the
- * same mesh; inputs bound to different meshes are an error).
+ * pin, NOT exactly one. Has the DynMesh selection node's Selection Domain, Invert and Representation (a Selector, or
+ * Bound: bound to each mesh on a Mesh pin), and stays bound when fed a bound Selector (gold output, bound to the same
+ * mesh; inputs bound to different meshes are an error).
  *
  * Moved from PCGUtilsDynMesh (UPCGDynMeshSelectionFactoryGroupProviderSettings) on 2026-12-09 into the shared
  * compound selector family; Config/DefaultPCGUtils.ini redirects the old class and its mode enum, so saved graphs

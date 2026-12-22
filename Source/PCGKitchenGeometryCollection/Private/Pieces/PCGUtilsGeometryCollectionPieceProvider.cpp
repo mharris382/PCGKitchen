@@ -14,6 +14,8 @@
 #include "Factories/PCGUtilsGeometryCollectionSelectionFactory.h"
 #include "FunctionLibraries/PCGUtilsGeometryCollectionHelpers.h"
 #include "FunctionLibraries/PCGUtilsGeometryCollectionHierarchy.h"
+#include "FunctionLibraries/PCGUtilsGeometryCollectionSurface.h"
+#include "FractureEngineEdit.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "Helpers/PCGUtilsParallelInputs.h"
 #include "Materials/MaterialInterface.h"
@@ -71,6 +73,8 @@ namespace PCGUtilsGeometryCollectionPieceProviderInternal
 			/** The triangles handed out, by triangle ID. */
 			TArray<FIndex3i> Triangles;
 			bool bChanged = false;
+			/** The operation asked for the whole piece to go (pruned at Publish). */
+			bool bRemove = false;
 		};
 
 		const UPCGGeometryCollectionData* Source = nullptr;
@@ -82,6 +86,75 @@ namespace PCGUtilsGeometryCollectionPieceProviderInternal
 		int32 InputIndex = 0;
 
 		virtual int32 Num() const override { return Pieces.Num(); }
+
+		virtual bool ComputeContacts(FPCGContext* Context, const FPCGUtilsDynMeshPieceContactRequest& Request,
+			TArray<FPCGUtilsDynMeshPieceContacts>& OutContacts) override
+		{
+			// One exposure test over the session's pieces, on the input as it was opened. Every piece can cover.
+			const FGeometryCollection& Collection = Source->GetCollection();
+			TArray<int32> Bones;
+			TMap<int32, int32> SessionIndexOfBone;
+			for (int32 Index = 0; Index < Pieces.Num(); ++Index)
+			{
+				Bones.Add(Pieces[Index].Bone);
+				SessionIndexOfBone.Add(Pieces[Index].Bone, Index);
+			}
+			OutContacts.SetNum(Pieces.Num());
+			if (Bones.IsEmpty())
+			{
+				return true;
+			}
+			PCGUtilsGeometryCollectionSurface::FExposureSettings Settings;
+			Settings.DistanceTolerance = Request.DistanceTolerance;
+			Settings.NormalToleranceDegrees = Request.NormalToleranceDegrees;
+			Settings.CoverageThreshold = Request.CoverageThreshold;
+			PCGUtilsGeometryCollectionSurface::FFaceCoverage Coverage;
+			PCGUtilsGeometryCollectionSurface::ComputeFaceCoverage(Collection, Settings, Bones, Coverage);
+
+			using PCGUtilsGeometryCollectionSurface::EFaceExposure;
+			for (int32 Index = 0; Index < Pieces.Num(); ++Index)
+			{
+				const int32 GeometryIndex = Pieces[Index].GeometryIndex;
+				const int32 FaceStart = Collection.FaceStart[GeometryIndex];
+				const int32 FaceCount = Collection.FaceCount[GeometryIndex];
+				FPCGUtilsDynMeshPieceContacts& Contacts = OutContacts[Index];
+				// The working mesh's triangle ID is the face's offset in its geometry (the view is uncompacted).
+				Contacts.Faces.Init(EPCGUtilsDynMeshPieceFaceContact::None, FaceCount);
+				Contacts.Neighbour.Init(INDEX_NONE, FaceCount);
+				for (int32 Local = 0; Local < FaceCount; ++Local)
+				{
+					const int32 Face = FaceStart + Local;
+					const EFaceExposure Exposure = Coverage.Exposure[Face];
+					if (Exposure == EFaceExposure::NotEvaluated) { continue; }
+					if (Exposure == EFaceExposure::Exposed)
+					{
+						Contacts.Faces[Local] = EPCGUtilsDynMeshPieceFaceContact::Exposed;
+						continue;
+					}
+					bool bOther = false;
+					int32 Majority = INDEX_NONE;
+					int32 MajoritySamples = 0;
+					for (const PCGUtilsGeometryCollectionSurface::FFaceCoverer& Coverer : Coverage.GetCoverers(Face))
+					{
+						const int32* SessionIndex = SessionIndexOfBone.Find(Coverer.Bone);
+						if (!SessionIndex)
+						{
+							bOther = true;
+							break;
+						}
+						// Coverers are sorted by bone, so on a tie the lower bone (and session index: bones are sorted) wins.
+						if (Coverer.Samples > MajoritySamples)
+						{
+							MajoritySamples = Coverer.Samples;
+							Majority = *SessionIndex;
+						}
+					}
+					Contacts.Faces[Local] = bOther ? EPCGUtilsDynMeshPieceFaceContact::Other : EPCGUtilsDynMeshPieceFaceContact::Session;
+					Contacts.Neighbour[Local] = bOther ? INDEX_NONE : Majority;
+				}
+			}
+			return true;
+		}
 
 		virtual bool Take(FPCGContext* Context, int32 Index, FPCGUtilsDynMeshPiece& OutPiece) override
 		{
@@ -199,6 +272,21 @@ namespace PCGUtilsGeometryCollectionPieceProviderInternal
 					return false;
 				}
 			}
+			// A piece the operation removes entirely is pruned at Publish; its geometry is not written.
+			if (Piece.bRemove)
+			{
+				State.bRemove = true;
+				return true;
+			}
+			for (const int32 TriangleID : Piece.HiddenTriangles)
+			{
+				if (!State.Triangles.IsValidIndex(TriangleID) || State.Triangles[TriangleID] == FIndex3i::Invalid())
+				{
+					OutError = FText::Format(LOCTEXT("HideInvalid",
+						"{0}: the operation asked to hide triangle {1}, which the piece does not have."), Piece.Label, FText::AsNumber(TriangleID));
+					return false;
+				}
+			}
 			// Rule 2: every position is a number.
 			for (const int32 VertexID : Mesh->VertexIndicesItr())
 			{
@@ -255,6 +343,15 @@ namespace PCGUtilsGeometryCollectionPieceProviderInternal
 					}
 				}
 			}
+			const int32 FaceStart = Collection.FaceStart[State.GeometryIndex];
+			for (const int32 TriangleID : Piece.HiddenTriangles)
+			{
+				if (Collection.Visible[FaceStart + TriangleID])
+				{
+					Collection.Visible[FaceStart + TriangleID] = false;
+					State.bChanged = true;
+				}
+			}
 			if (!bMoved)
 			{
 				return true;
@@ -292,13 +389,29 @@ namespace PCGUtilsGeometryCollectionPieceProviderInternal
 		virtual const UPCGData* Publish(FPCGContext* Context) override
 		{
 			FPCGUtilsGeometryCollectionMutationResult Mutation;
+			TArray<int32> Removed;
 			for (const FPieceState& State : Pieces)
 			{
-				if (State.bChanged)
+				if (State.bRemove)
+				{
+					Removed.Add(State.Bone);
+				}
+				else if (State.bChanged)
 				{
 					Mutation.bGeometryChanged = true;
 					Mutation.DirtyGeometryIndices.Add(State.GeometryIndex);
 				}
+			}
+			if (!Removed.IsEmpty())
+			{
+				// Removing bones reindexes the collection: a structural revision. Geometry indices change too, so the
+				// dirty list means nothing any more.
+				const int32 BonesBefore = Working->NumElements(FGeometryCollection::TransformGroup);
+				FFractureEngineEdit::DeleteBranch(*Working, Removed);
+				UE_LOG(LogPCGUtilsGeometryCollection, Verbose, TEXT("GC input %d: the operation removed %d pieces (%d bones gone)."),
+					InputIndex, Removed.Num(), BonesBefore - Working->NumElements(FGeometryCollection::TransformGroup));
+				return PCGUtilsGeometryCollectionRevisionPublisher::PublishRevision(Context, Source, Working.ToSharedRef(),
+					FPCGUtilsGeometryCollectionMutationResult::Structural());
 			}
 			if (!Mutation.bGeometryChanged)
 			{

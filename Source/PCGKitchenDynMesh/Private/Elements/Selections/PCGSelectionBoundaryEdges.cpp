@@ -25,7 +25,7 @@ FText UPCGSelectionBoundaryEdgesSettings::GetUndecoratedNodeTitle() const
 
 FText UPCGSelectionBoundaryEdgesSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("Tooltip", "Creates the boundary of an incoming selection or selector. Materialized results are edge selections; selector results adapt to the domain requested downstream.");
+	return LOCTEXT("Tooltip", "Creates the boundary of an incoming Selector: its edges, adapted to the element type requested downstream. Representation Bound binds it to a mesh.");
 }
 #endif
 
@@ -36,13 +36,6 @@ TArray<FPCGPinProperties> UPCGSelectionBoundaryEdgesSettings::SelectorInputPinPr
 		PCGDynMeshSelectionBoundaryFactoryConstants::RegionFactoryInputPin,
 		FPCGUtilsDynMeshSelectionFactoryDataTypeInfo::AsId(), false, false).SetRequiredPin();
 	return Pins;
-}
-
-UE::Geometry::EGeometryElementType
-UPCGSelectionBoundaryEdgesSettings::GetMaterializedOutputElementType(
-	const UPCGDynamicMeshSelectionData* SelectionData) const
-{
-	return UE::Geometry::EGeometryElementType::Edge;
 }
 
 #undef LOCTEXT_NAMESPACE

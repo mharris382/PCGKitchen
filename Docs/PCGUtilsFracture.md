@@ -74,6 +74,8 @@ subcategories. Titles retain the `GC | ` search prefix, so searching `GC` return
 | **GC \| Project Bones** | `GC`, `Target` (DynMesh, optional), `Selection` (optional) | `GC` |
 | **GC \| Select \| Bones From Points** | `Points` | `Selection` |
 | **GC \| Set Materials** | `GC`, `Selection` (optional) | `GC` |
+| **GC \| Write Attribute** | `GC`, `Selection` (required) | `GC` (one Bones attribute; collection unchanged) |
+| **GC \| Update Surface** | `GC`, `Selection` (optional) | `GC` (faces reclassified exterior / interior) |
 | **GC \| Separate Selection** | `GC`, `Selection` | `Selected`, `Unselected` |
 | **GC \| Prune** | `GC`, `Selection` | `GC` |
 | **GC \| Merge Into Neighbors** | `GC`, `Selection` | `GC` |
@@ -290,6 +292,46 @@ both on to the new pieces. `GC | Bones To Points` and `GC | Pack` write them to 
 default), **Blend Bone Density** into one channel (Replace in alpha by default), in that order. In Per Piece mode they
 can also be written to `@Data` as `GC_BoneColor` (Vector4) and `GC_BoneDensity` (Float). Density is not saved with an
 asset. Test: `PCGUtils.Fracture.BonePaint.ToDynMesh`.
+
+### Writing a selection down: GC | Write Attribute (2026-12-21)
+
+A selection is evaluated against one exact collection state, so it cannot outlive the next prune or fracture. An
+attribute can. **GC | Write Attribute** evaluates its required `Selection` pin and writes the result onto one Bones
+attribute: **Attribute Name** (default `GC_Selected`), **Value Type** Boolean (true on the selected bones, false on the
+rest) or Integer32 (**Selected Value** / **Unselected Value**, default 1 / 0). The attribute is created when missing;
+an existing one must already have that type. **Keep Unselected Values** leaves the unselected bones of an existing
+attribute alone, so several nodes can build one attribute up. Exactly the selected bones are marked: use the
+hierarchy selectors (To Pieces, Children) first to extend a selection to the pieces under a cluster. The collection
+itself is untouched (same state), and the value travels with each bone through every later edit; read it back with
+`GC | Select | Attribute Compare` (Type Boolean). An empty Selection pin is an error that says so.
+
+### Re-evaluating the surface: GC | Update Surface (2026-12-21)
+
+The interior flag of a face is history: a cut marks the faces it makes interior, and they stay interior when the
+piece on the other side is pruned, separated or moved. **GC | Update Surface** works the classification out again from
+the geometry. A face is **covered** while a visible face of another piece lies against it facing the other way (the
+other side of its cut), and **exposed** otherwise. Each face is tested at seven points inside it; a point is covered
+when such a face is within **Distance Tolerance** (default 0.1 cm) and faces opposite within **Normal Tolerance**
+(default 10 degrees), and the face is covered when at least **Coverage Threshold** (advanced, default 0.5) of its
+points are. Sampling, rather than matching triangles, is what lets one big face be covered by several smaller pieces
+of a later fracture level. Positions are in collection space, so pieces moved apart cover nothing.
+
+**Mode** chooses what may change: *Exposed And Covered* (default; exposed faces become exterior, covered ones
+interior), *Exposed Only* or *Covered Only*. With a `Selection`, only the faces of the selected pieces (and the pieces
+under selected clusters) change, but every piece can still cover them. Materials are left alone; run
+`GC | Set Materials` afterwards to give the newly exposed faces the exterior material. **Save Previous Surface** first
+writes the old classification of every face to a face layer (**Previous Surface Layer Name**, default
+`GC_PreviousSurface`; 1 = exterior, 2 = interior, the engine's own encoding), which `GC | To DynMesh` emits as a
+PolyGroup layer of that name.
+
+The test is the library function `PCGUtilsGeometryCollectionSurface::ComputeFaceExposure` (and `ReclassifyFaces` on top
+of it), so any other node can ask the same question. A typical chain, keeping the original exterior while finding the
+new one:
+
+```
+GC | Prune -> GC | Write Attribute (Selection: GC | Select | With Exterior, Attribute Name WasExterior)
+           -> GC | Update Surface -> GC | Select | With Exterior (now includes the newly exposed pieces)
+```
 
 ## Clustering
 

@@ -7,13 +7,16 @@
 
 #include "PCGUtilsDynMeshSelectionOperationBase.generated.h"
 
-class UPCGDynamicMeshSelectionData;
 
+/**
+ * What a Selector decorator outputs. Bound replaced the materialized Selection on 2026-12-21 (the ini redirects
+ * Selection to Bound, so saved graphs load as Bound). Bound keeps Selection's value so overrides keep their meaning.
+ */
 UENUM()
 enum class EPCGUtilsDynMeshSelectionOperationMode : uint8
 {
-	Selection UMETA(DisplayName="Selection (Materialized)"),
-	Selector UMETA(DisplayName="Selector (Deferred)")
+	Bound UMETA(DisplayName="Bound", ToolTip="The decorated Selector bound to each DynMesh or Builder on the Mesh pin: shorthand for this node followed by Select | Bind."),
+	Selector UMETA(DisplayName="Selector", ToolTip="A Selector: decorates its input Selector without a mesh. A bound input keeps it bound.")
 };
 
 namespace PCGUtilsDynMeshSelectionOperationConstants
@@ -24,8 +27,8 @@ namespace PCGUtilsDynMeshSelectionOperationConstants
 }
 
 /**
- * Shared settings base for operations that transform an existing selection.
- * The same node can either process materialized selection data or decorate an upstream selector.
+ * Shared settings base for operations that decorate an upstream Selector (Expand, Contract, Connected, Boundary...).
+ * Representation Bound also binds the result to each mesh on a Mesh pin, as Select | Bind does.
  */
 UCLASS(Abstract, BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|DynMesh|Selections")
 class PCGKITCHENDYNMESH_API UPCGUtilsDynMeshSelectionOperationSettings
@@ -36,10 +39,6 @@ class PCGKITCHENDYNMESH_API UPCGUtilsDynMeshSelectionOperationSettings
 	friend class FPCGUtilsDynMeshSelectionOperationElement;
 
 public:
-	/** Choose whether this element emits a reusable deferred Selector or materializes a mesh-bound Selection. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Output",
-		meta=(PCG_Overridable, DisplayName="Representation"))
-	EPCGUtilsDynMeshSelectionOperationMode OperationMode = EPCGUtilsDynMeshSelectionOperationMode::Selection;
 
 	/**
 	 * Element type this decorator works in. Auto (default) works in the consumer's element type (as a Selection, the
@@ -49,13 +48,21 @@ public:
 	 * consumer reads the result. As a Selection, a fixed type is also the output Selection's type.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
-		meta=(PCG_Overridable, DisplayName="Selection Domain", EditCondition="bShowSelectionDomain", EditConditionHides,
+		meta=(PCG_Overridable, DisplayName="Selection Domain", EditCondition="bShowSelectionDomain", EditConditionHides, HideEditConditionToggle,
 			AutomaticDomain="Dynamic", AutomaticDomainTooltip="Auto: the element type is decided when the graph runs. As a Selector, this works in the element type of whatever consumes it; as a Selection, in the element type of the incoming Selection."))
 	EPCGUtilsDynMeshSelectorDomain SelectionDomain = EPCGUtilsDynMeshSelectorDomain::Auto;
 
 	/** Set from ExposesSelectionDomain(); hides Selection Domain on decorators that have one intrinsic element type. */
 	UPROPERTY(Transient)
 	bool bShowSelectionDomain = true;
+
+	/**
+	 * Selector (default): output the decorated Selector. Bound: also bind it to each DynMesh or Builder on the Mesh pin
+	 * (added first on the node), one bound Selector per mesh: shorthand for this node followed by Select | Bind.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", AdvancedDisplay,
+		meta=(PCG_Overridable, DisplayName="Representation"))
+	EPCGUtilsDynMeshSelectionOperationMode OperationMode = EPCGUtilsDynMeshSelectionOperationMode::Selector;
 
 	virtual void PostInitProperties() override;
 
@@ -111,15 +118,11 @@ protected:
 	virtual TArray<FPCGPinProperties> SelectorInputPinProperties() const PURE_VIRTUAL(
 		UPCGUtilsDynMeshSelectionOperationSettings::SelectorInputPinProperties, return {};);
 
-	/** Creates the one canonical decorator implementation around either a deferred or materialized child. */
+	/** Creates the one canonical decorator implementation around the child Selector. */
 	virtual UPCGUtilsDynMeshSelectionFactoryData* CreateDecoratorFactory(
 		FPCGContext* InContext,
 		const UPCGUtilsDynMeshSelectionFactoryData* ChildSelector) const PURE_VIRTUAL(
 		UPCGUtilsDynMeshSelectionOperationSettings::CreateDecoratorFactory, return nullptr;);
-
-	/** Output domain used when materializing this decorator. Most modifiers preserve their input domain. */
-	virtual UE::Geometry::EGeometryElementType GetMaterializedOutputElementType(
-		const UPCGDynamicMeshSelectionData* SelectionData) const;
 };
 
 class PCGKITCHENDYNMESH_API FPCGUtilsDynMeshSelectionOperationElement final : public IPCGElement

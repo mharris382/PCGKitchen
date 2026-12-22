@@ -137,7 +137,9 @@ public:
 	virtual FName GetDefaultNodeName() const override { return TEXT("PlanarFracture"); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
+	/** "planes from points" when Planes is wired (Num Planes is then ignored), else "N random planes". */
 	virtual FString GetAdditionalTitleInformation() const override;
+	bool IsPlanesPinConnected() const;
 	/** Plane points are world space; the collection is in its source mesh's actor space. */
 	virtual bool UsesLocalSpaceConversion() const override { return true; }
 #endif
@@ -153,7 +155,7 @@ public:
 	EPCGUtilsPlaneTransformMode TransformMode = EPCGUtilsPlaneTransformMode::Explicit;
 
 	/**
-	 * How many planes to scatter through the target's bounds.
+	 * How many random planes to scatter through the target's bounds when nothing is connected to Planes.
 	 *
 	 * Ignored when points are connected to Planes: those points become the cut pattern, and no random planes
 	 * are added to it.

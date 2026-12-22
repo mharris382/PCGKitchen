@@ -116,6 +116,14 @@ protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
+
+public:
+	/**
+	 * An output pin keeps the type it declares. For a node with dynamic pins, UPCGSettings otherwise takes the output
+	 * type from whatever is wired into the first input pin, so Fracture | Planar with points on Planes claimed to
+	 * output points and PCG warned that its Fracture operation had an incompatible type.
+	 */
+	virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* InPin) const override;
 };
 
 class PCGKITCHENCORE_API FPCGUtilsFactoryProviderElement final : public IPCGElement

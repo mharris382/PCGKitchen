@@ -1,6 +1,7 @@
 // Copyright Max Harris
 
 #include "Elements/Selections/PCGDynMeshBindSelection.h"
+#include "Elements/PCGUtilsDynMeshPinBadge.h"
 
 #include "Data/PCGDynamicMeshData.h"
 #include "Data/PCGDynamicMeshSelectionData.h"
@@ -122,5 +123,13 @@ void FPCGDynMeshBindSelectionElement::DisabledPassThroughData(FPCGContext* Conte
 		Context->OutputData.TaggedData.Reset();
 	}
 }
+
+#if WITH_EDITOR
+bool UPCGDynMeshBindSelectionSettings::GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const
+{
+	if (Super::GetPinExtraIcon(InPin, OutExtraIcon, OutTooltip)) { return true; }
+	return PCGUtilsDynMeshPinBadge::GetExtraIcon(*this, InPin, OutExtraIcon, OutTooltip);
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

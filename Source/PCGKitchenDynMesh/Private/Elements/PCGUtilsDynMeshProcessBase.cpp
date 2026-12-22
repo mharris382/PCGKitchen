@@ -1,4 +1,5 @@
 #include "Elements/PCGUtilsDynMeshProcessBase.h"
+#include "Elements/PCGUtilsDynMeshPinBadge.h"
 
 #include "Elements/Creation/PCGDynMeshRealizeBuilders.h"
 
@@ -133,6 +134,8 @@ void UPCGUtilsDynMeshProcessBaseSettings::ApplyBoundSelectorInputPin(TArray<FPCG
 
 bool UPCGUtilsDynMeshProcessBaseSettings::OffersSelectedOutput() const
 {
+	// The bound input has no guaranteed correspondence with the edited topology.
+	if (ChangesMeshTopology()) { return false; }
 	// Nodes with their own pin named Selected (Separate Selection) override this to false.
 	return InputPinProperties().ContainsByPredicate([](const FPCGPinProperties& Pin)
 	{
@@ -1823,6 +1826,25 @@ const UPCGData* FPCGUtilsDynMeshProcessBaseElement::RunPieceInput(
 		if (Works[Index].bRun) { ToRun.Add(Index); }
 	}
 
+	// What the operation wants to know about the whole set before any piece runs: which pieces touch (asked of the
+	// session, from the input as it was opened), then the operation's own pre-pass. Every piece's Execute reads the
+	// same immutable result, so the runs stay independent and parallel.
+	TSharedPtr<const FPCGUtilsDynMeshPieceSetContext> PieceSet;
+	{
+		TArray<FPCGUtilsDynMeshPiece> Pieces;
+		Pieces.Reserve(Works.Num());
+		for (const FPieceWork& Work : Works) { Pieces.Add(Work.Piece); }
+		FPCGUtilsDynMeshPieceContactRequest ContactRequest;
+		TArray<FPCGUtilsDynMeshPieceContacts> Contacts;
+		bool bHaveContacts = false;
+		const bool bWantContacts = Operation.WantsPieceContacts(Pieces, !PieceSelectors.IsEmpty(), ContactRequest);
+		if (bWantContacts)
+		{
+			bHaveContacts = Session->ComputeContacts(Context, ContactRequest, Contacts) && Contacts.Num() == Works.Num();
+		}
+		PieceSet = Operation.PreparePieceSet(Context, InputIndex, Pieces, bHaveContacts ? &Contacts : nullptr, bWantContacts && !bHaveContacts);
+	}
+
 	const PCGUtilsWorkUnits::FRunResult RunResult = PCGUtilsWorkUnits::Run(Context, ToRun.Num(), bParallel, [&](int32 Unit)
 	{
 		const int32 Index = ToRun[Unit];
@@ -1838,10 +1860,14 @@ const UPCGData* FPCGUtilsDynMeshProcessBaseElement::RunPieceInput(
 		// One of several runs for this input: summaries go to the report and are logged once, below.
 		Invocation.bIsIsland = true;
 		Invocation.IslandIndex = Unit;
+		Invocation.PieceSet = PieceSet;
+		Invocation.PieceIndex = Index;
 		if (!Operation.Execute(Invocation, Work.Outcome))
 		{
 			return false;
 		}
+		Work.Piece.bRemove = Work.Outcome.bRemovePiece;
+		Work.Piece.HiddenTriangles = Work.Outcome.HidePieceTriangles;
 		Work.bGivenBack = Session->GiveBack(Context, Index, Work.Piece, Work.Error);
 		return Work.bGivenBack;
 	});
@@ -1888,5 +1914,13 @@ const UPCGData* FPCGUtilsDynMeshProcessBaseElement::RunPieceInput(
 		RunResult.bRanInParallel ? TEXT(" (in parallel)") : TEXT(""));
 	return Session->Publish(Context);
 }
+
+#if WITH_EDITOR
+bool UPCGUtilsDynMeshProcessBaseSettings::GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const
+{
+	if (Super::GetPinExtraIcon(InPin, OutExtraIcon, OutTooltip)) { return true; }
+	return PCGUtilsDynMeshPinBadge::GetExtraIcon(*this, InPin, OutExtraIcon, OutTooltip);
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

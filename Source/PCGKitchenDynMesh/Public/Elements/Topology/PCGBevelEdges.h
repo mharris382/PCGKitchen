@@ -169,6 +169,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Selections", meta=(DisplayName="Bevel Faces"))
 	FPCGUtilsDynMeshSelectorOutputSettings BevelFacesOutput;
 
+	/** Surviving flat faces surrounded on every side by this bevel. Bevel the top rim of a box to select its inset top. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Selections", meta=(DisplayName="Enclosed Faces"))
+	FPCGUtilsDynMeshSelectorOutputSettings EnclosedFacesOutput;
+
 	/**
 	 * The border of the bevel: the edges between the new faces and the rest, plus their open edges. Both rails together.
 	 * Houdini PolyBevel calls these edges the offset group.

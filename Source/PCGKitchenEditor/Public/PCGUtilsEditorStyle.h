@@ -16,6 +16,8 @@ public:
 
 	static const FName SelectionFactoryInputPinIcon;
 	static const FName SelectionFactoryOutputPinIcon;
+	/** A Bound Selector (a Selector that carries its geometry): the solid box. Both directions, both connection states. */
+	static const FName BoundSelectionPinIcon;
 	static const FName PainterFactoryInputPinIcon;
 	static const FName PainterFactoryOutputPinIcon;
 	static const FName PrimitiveFactoryInputPinIcon;
@@ -42,9 +44,16 @@ public:
 	 */
 	static TArray<FName> GetCompactNodeIconNames();
 
+	/**
+	 * The mesh glyph beside DynMesh / Builder inputs (PCGUtilsDynMeshPinBadge), one tinted brush per state. SPCGEditorGraphNodePin
+	 * resolves extra pin icons in FAppStyle only, so Initialize adds them there, once.
+	 */
+	static TArray<FName> GetPinBadgeBrushNames();
+
 private:
 	static void RegisterCompactNodeIcons(const TSharedRef<FSlateStyleSet>& Style);
 	static void AddCompactNodeIconsToPCGEditorStyle();
+	static void AddPinBadgesToAppStyle();
 	static TSharedRef<FSlateStyleSet> Create();
 	static void RegisterActionIcons(const TSharedRef<FSlateStyleSet>& Style);
 	static TSharedPtr<FSlateStyleSet> StyleInstance;

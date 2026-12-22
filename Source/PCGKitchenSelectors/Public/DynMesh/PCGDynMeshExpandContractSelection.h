@@ -18,9 +18,8 @@ namespace PCGDynMeshExpandContractSelectionConstants
 	inline const FName SeedSelectorPin = TEXT("Seed Selector");
 
 	/**
-	 * Compact-node icon brushes, registered by PCGUtilsEditor (FPCGUtilsEditorStyle). Not drawn since 2026-12-11: the
-	 * nodes show their text title (with the Selection Domain glyph) until the icons are redrawn. Kept registered so
-	 * the new icons only need returning from GetCompactNodeIcon again.
+	 * Compact-node icon brushes, registered by PCGUtilsEditor (FPCGUtilsEditorStyle). Not drawn since 2026-12-11, and
+	 * the nodes are full size since 2026-12-21. Kept registered for the compact icon set.
 	 */
 	inline const FName ExpandCompactIcon = TEXT("PCGUtils.Node.Compact.SelectionExpand");
 	inline const FName ContractCompactIcon = TEXT("PCGUtils.Node.Compact.SelectionContract");
@@ -62,8 +61,8 @@ protected:
 };
 
 /**
- * Grows or shrinks an existing DynMesh selection across connected mesh elements. Drawn as a compact node titled with
- * its name (and the Selection Domain glyph when the domain is fixed).
+ * Grows or shrinks an existing DynMesh selection across connected mesh elements. A full-size node (compact until
+ * 2026-12-21): with the Random options it has override pins, and a compact node hides pin labels.
  */
 UCLASS(BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|DynMesh|Selections",
 	meta=(Keywords="Grow Shrink Selection Selector DynMesh Select Random contract expand"))
@@ -77,9 +76,6 @@ public:
 	virtual FText GetUndecoratedNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return PCGUtilsDynMeshNodeColor::Title; }
-	/** Compact, titled with text (no icon until the icons are redrawn); pin labels are hidden on a compact node. */
-	virtual bool ShouldDrawNodeCompact() const override { return true; }
-	virtual bool ShouldShowCompactNodeTitle() const override { return true; }
 	/** Toggling Contract changes the title, which needs the node widget rebuilt. */
 	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;

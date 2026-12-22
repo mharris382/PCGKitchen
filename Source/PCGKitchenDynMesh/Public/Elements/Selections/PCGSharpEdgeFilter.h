@@ -40,8 +40,9 @@ class PCGKITCHENDYNMESH_API UPCGSharpEdgeFilterSettings : public UPCGUtilsDynMes
 public:
 	UPCGSharpEdgeFilterSettings()
 	{
-		Representation = EPCGUtilsDynMeshSelectionRepresentation::Selection;
-		SelectionElementType = EPCGUtilsDynMeshSelectionElementType::Edge;
+		// Saved graphs stored no Representation while it was this class default (the materialized Selection), so they
+		// load as Bound, its replacement. Placing from the palette sets Selector (ApplyRepresentationPreset).
+		Representation = EPCGUtilsDynMeshSelectionRepresentation::Bound;
 	}
 
 #if WITH_EDITOR

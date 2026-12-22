@@ -38,8 +38,6 @@ class PCGKITCHENDYNMESH_API UPCGSelectInteriorFacesSettings
 public:
 	UPCGSelectInteriorFacesSettings()
 	{
-		SelectionElementType = EPCGUtilsDynMeshSelectionElementType::Triangle;
-		bSupportsMaterializedElementTypeOverride = false;
 	}
 
 #if WITH_EDITOR

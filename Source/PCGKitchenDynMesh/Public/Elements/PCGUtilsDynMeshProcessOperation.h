@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Elements/PCGUtilsDynMeshOptimizationSettings.h"
 #include "Elements/Selections/PCGUtilsDynMeshSelectionTypes.h"
+#include "Pieces/PCGUtilsDynMeshPieceProvider.h"
 #include "Selections/GeometrySelection.h"
 #include "Types/PCGUtilsDynMeshVertexScaleModifier.h"
 
@@ -73,6 +74,15 @@ enum class EPCGUtilsDynMeshProcessSelectionOutcome : uint8
 
 	/** The operation produced its own selection; see FPCGUtilsDynMeshProcessOutcome::NewSelectionData. */
 	Replace
+};
+
+/**
+ * What an operation worked out about one input made of pieces before any piece ran (PreparePieceSet): immutable, shared
+ * by every piece's Execute of that input. Derive; the operation that made it is the only one that reads it.
+ */
+struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshPieceSetContext
+{
+	virtual ~FPCGUtilsDynMeshPieceSetContext() = default;
 };
 
 /** Everything a process operation is handed when it runs, in either execution mode. */
@@ -155,6 +165,13 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshProcessInvocation
 	int32 IslandIndex = 0;
 
 	/**
+	 * On a piece of an input made of pieces (a GC): what PreparePieceSet returned for the input (may be null), and this
+	 * piece's session index. INDEX_NONE on every other run.
+	 */
+	TSharedPtr<const FPCGUtilsDynMeshPieceSetContext> PieceSet;
+	int32 PieceIndex = INDEX_NONE;
+
+	/**
 	 * True on the one run per input that should log a message which would be the same for every island (a setting
 	 * that has no effect, a missing attribute). Always true when the mesh is not split.
 	 */
@@ -231,6 +248,14 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshProcessOutcome
 
 	/** Companion data from the final operand step, inheriting the final result tags plus each entry's tags. */
 	TArray<FPCGUtilsDynMeshAuxiliaryDataOutput> AuxiliaryDataOutputs;
+
+	/**
+	 * Piece runs only (Invocation.PieceIndex set): remove the whole piece from the data, or hide these triangles of it,
+	 * instead of deleting triangles (a piece must come back with the triangles it was handed). Copied onto the piece
+	 * before it is given back.
+	 */
+	bool bRemovePiece = false;
+	TArray<int32> HidePieceTriangles;
 
 	/**
 	 * A transform the operation applied to the geometry *as a whole*, reported so the Builder frame keeps
@@ -322,6 +347,29 @@ public:
 	 * Clear.
 	 */
 	virtual bool SupportsIslandExecute() const { return false; }
+
+	/**
+	 * Inputs made of pieces: whether this operation wants to know which pieces lie against which faces before it runs.
+	 * Pieces are every piece of the session, taken and not yet run; bHasPieceSelectors says whether piece selectors chose
+	 * them. Fill OutRequest and return true to ask. Default: no.
+	 */
+	virtual bool WantsPieceContacts(TConstArrayView<FPCGUtilsDynMeshPiece> Pieces, bool bHasPieceSelectors,
+		FPCGUtilsDynMeshPieceContactRequest& OutRequest) const
+	{
+		return false;
+	}
+
+	/**
+	 * Inputs made of pieces: called once on the executing thread after every piece was taken and before any runs, with the
+	 * contacts when WantsPieceContacts asked and the data could tell (null otherwise; bContactsUnavailable when it asked
+	 * and the data could not). What it returns reaches every piece's Execute as Invocation.PieceSet. Default: nothing.
+	 */
+	virtual TSharedPtr<const FPCGUtilsDynMeshPieceSetContext> PreparePieceSet(FPCGContext* Context, int32 InputIndex,
+		TConstArrayView<FPCGUtilsDynMeshPiece> Pieces, const TArray<FPCGUtilsDynMeshPieceContacts>* Contacts,
+		bool bContactsUnavailable) const
+	{
+		return nullptr;
+	}
 
 	/** Logs, once for the input, the summary merged from every island's IslandReport. Invocation is the whole input's. */
 	virtual void LogIslandReport(const FPCGUtilsDynMeshProcessInvocation& Invocation, const FPCGUtilsDynMeshIslandReport& Report) const {}

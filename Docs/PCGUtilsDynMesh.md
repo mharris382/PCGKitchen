@@ -333,7 +333,7 @@ named region. Each retained region adds one extended integer PolyGroup layer.
   it ticked keeps it ticked. Thresholds also work in deferred Builder chains.
   Attribute mode reads a required numeric `@Data` threshold per input (default `@Data.FaceAngleThreshold`);
   missing or invalid values are errors, with no constant fallback.
-  **Select | By Face Angle** exposes the same predicate independently in Selector and materialized Selection modes,
+  **Select | By Face Angle** exposes the same predicate as a Selector (or, Representation Bound, bound to a mesh),
   with normal automatic conversion from native edges to vertex or face domains.
   **The filter is that Selector (2026-12-11).** Bevel builds a By Face Angle Selector from Face Normal Comparison
   (Fold Any) and hands it to the process base as an inline Selector (see "Inline Selectors" under Unified process
@@ -1079,6 +1079,7 @@ faces, **2** the secondary faces, **0** every other face. All exact.
 | Inset | Outer Loop | the original border: edges between the ring and the faces round it, plus the ring's open edges | edges | 2 / 0, open edges of 2 |
 | Bevel | Bevel Faces | the new faces the bevel made (strips and corner patches) | faces | faces 1, 2 |
 | Bevel | Bevel Border | the edges between the new faces and the rest, plus their open edges (Houdini's offset group) | edges | 1, 2 / any other, open edges of 1, 2 |
+| Bevel | Enclosed Faces | flat patches completely surrounded by the bevel, including the top of a box beveled around its top rim | faces | enclosed by 1 or 2 |
 | Bevel | Point Fillet | the corner patches filling each vertex where three or more beveled edges meet (Houdini's point fillet group) | faces | faces 2 |
 | Bevel | Edge Fillet | the strips along the beveled edges, with the faces closing a strip that ends at a vertex with no other beveled edge (Houdini's edge fillet group) | faces | faces 1 |
 
@@ -2014,7 +2015,7 @@ What each kind shows:
 |---|---|
 | DynMesh Selection | Its mesh, the selection highlighted. |
 | Builder | One preview build. By default (**Builder Preview** = As Authored) it is built at its own size with no fitting, as `Builder | To DynMesh` does. **Builder Preview** = Fitted To Preview Seed builds it on one unrotated seed at the origin whose bounds are **Builder Preview Seed Size** (100 x 100 x 100 cm) instead, exactly as Copy Builders builds it with Convert To Local Space off, so Scale To Fit, Justification and Padding all apply. Both settings are in Project Settings > Plugins > PCG Utils DynMesh, and the status line says which one was used. It is drawn with the Builder's own materials (2026-12-18). The active selection (Realize Selection, Output Selection Data) is counted and listed in the attribute list. A failed build shows Status = Failed and the logged reasons, never a crash. Downstream data never sees this mesh. |
-| Selector (Bound) | A topology node's **Result** pin, or any process node's **Selected** pin (`Docs/PCGUtilsSelectors.md`, "The Selected output"). Gold pin (`FFB31A`), a child of the Selector type, so it connects wherever a Selector does. It keeps the node's outputs for display only (not part of its cache identity) and is drawn on them: realised meshes as they are, the first Builder output as its preview. Up to 16 meshes. |
+| Selector (Bound) | A topology node's **Result** pin, or a topology-preserving process node's **Selected** pin (`Docs/PCGUtilsSelectors.md`, "The Selected output"). Gold pin (`FFB31A`), a child of the Selector type, so it connects wherever a Selector does. It keeps the node's outputs for display only (not part of its cache identity) and is drawn on them: realised meshes as they are, the first Builder output as its preview. Up to 16 meshes. |
 | Selector (Rule) | Every other Selector (yellow pin, `EDD76C`). Not applied to anything, so nothing is drawn: the Summary lists the rule and its settings. |
 | Selector (Bound by Select \| Bind or a compositor) | **Select \| Bind**, and AND / OR / NOT / Expand / Contract / Select Connected / Select Boundary fed a bound Selector. Same gold pin. The rule is solved on the bound mesh when you inspect it (memoized per data object, never per repaint): triangles orange, or edges / vertices when the rule is fixed to that domain. The Summary has Bound By (the node), Bound To (the mesh or Builder), Composition (for example `AND(By Normal [bound], In Bounds inverted)`) and the selected vertex, edge and triangle counts. |
 
@@ -2310,7 +2311,7 @@ element type (Bevel Edges: edges; Extrude and Inset: triangles), otherwise its S
 | Question | Answer |
 |---|---|
 | Which element type is tested | **Selection Domain** (below). Auto (default): the consumer's type when the selector can test it directly (In Bounds, By Distance, Inside Mesh, Vertex Color, Constant, AND/OR/NOT; By Normal for vertices and triangles); otherwise the selector's own type, converted. |
-| Conversion between types | GeometryScript `ConvertMeshSelection`. With **Allow Partial Inclusion** on (default) a target element is selected when *any* incident source element is: a face test read as edges gives every edge of every passing face. Off: only target elements wholly made of selected source elements. |
+| Conversion between types | GeometryScript `ConvertMeshSelection`. An edge requires both endpoints. A triangle requires all three vertices or all three edges. **Allow Partial Inclusion** includes shared boundaries on conversion to a lower dimension (on by default). |
 | Where Invert applies | Last, per element, in the consumer domain, after any conversion. Inverting a face test read as edges gives every edge *not* touching a passing face, not the edges of the failing faces. |
 | AND / OR / NOT | Each operand is converted and inverted on its own first, then the operands are combined per element in the consumer domain (or in the group's own Selection Domain, then converted). AND of "up faces" and "down faces" read as edges is the edges touching both kinds, which is usually none. NOT takes exactly one operand. |
 | Priority | Only changes the order operands are tested in (higher first) so AND and OR can stop early. Operands have no side effects, so it never changes the result, and since 2026-12-09 it is not part of an AND / OR / NOT node's cache identity. |
@@ -2465,8 +2466,8 @@ node's optional `Selector` input, including processes in deferred Builder chains
 
 ### Material Selector (2026-12-14)
 
-**Select | By Material** selects the triangles whose material matches, as a Selector or (Representation) a
-Selection, like By PolyGroup. A triangle's material is the DynMesh data's material list at the triangle's material
+**Select | By Material** selects the triangles whose material matches, as a Selector or (Representation Bound) a
+Selector bound to a mesh, like By PolyGroup. A triangle's material is the DynMesh data's material list at the triangle's material
 ID; a mesh with no material ID attribute has every triangle in slot 0. Triangle native (Selection Domain hidden);
 vertex and edge consumers get the converted result, and Invert applies last.
 
@@ -2572,7 +2573,7 @@ nodes are renamed on load (`ApplyDeprecationBeforeUpdatePins`).
 **`Select | AND / OR / NOT` moved** (2026-12-09) from PCGUtilsDynMesh to PCGUtilsSelectors, as the DynMesh member
 of the compound selector family shared with GC, Voxel and Selector (`PCGUtilsSelectors.md`, "Compound selectors").
 Saved nodes load through Core Redirects in `Config/DefaultPCGUtils.ini` and behave as before: same titles, presets,
-Selection Domain, Invert, Selection representation, bound compositors. NOT with more than one input is an exact
+Selection Domain, Invert, Bound representation, bound compositors. NOT with more than one input is an exact
 error. PCGUtilsDynMesh cannot see the node; code that describes a composition uses
 `UPCGUtilsDynMeshSelectionFactoryData::GetCompositionLabel()` and `GetChildSelectors()`.
 
@@ -2640,6 +2641,13 @@ Under **Advanced**, `Write Mesh ID` (on) stamps the points with the mesh's ID an
 
 `DynMesh | Pack` makes one point per mesh and stores the mesh itself behind a Soft Object Path attribute;
 `DynMesh | Unpack` turns such points back into meshes. See [Pack and Unpack](PCGUtilsDynMesh/PackUnpack.md).
+
+## Builders as grammar modules
+
+`Builder | To Module Info` writes the Modules Info table of the engine's grammar nodes (Symbol, Size, Scalable and a path
+to each Builder); `Builder | Set Module Info` writes the same values to the Builders' `@Data`. `DynMesh | Copy Builders`
+in Builder On Points mode places the Builder each grammar point names. See
+[Builders as grammar modules](PCGUtilsDynMesh/GrammarModules.md).
 
 ## Coordinate spaces
 

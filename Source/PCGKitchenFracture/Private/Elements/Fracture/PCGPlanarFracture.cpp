@@ -8,6 +8,7 @@
 #include "FunctionLibraries/PCGUtilsGeometryCollectionHelpers.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "PCGContext.h"
+#include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGUtilsFracture.h"
 #include "PlanarCut.h"
@@ -301,7 +302,14 @@ FString UPCGPlanarFractureSettings::GetAdditionalTitleInformation() const
 {
 	return TransformMode == EPCGUtilsPlaneTransformMode::BoundsRelative ? TEXT("Bounds Relative")
 		: TransformMode == EPCGUtilsPlaneTransformMode::AlongAxis ? TEXT("Along Axis")
-		: FString::Printf(TEXT("%d planes"), NumPlanes);
+		: IsPlanesPinConnected() ? TEXT("planes from points")
+		: FString::Printf(TEXT("%d random planes"), NumPlanes);
+}
+
+bool UPCGPlanarFractureSettings::IsPlanesPinConnected() const
+{
+	const UPCGNode* Node = Cast<const UPCGNode>(GetOuter());
+	return Node && Node->IsInputPinConnected(PCGPlanarFractureConstants::PlanesInputPin);
 }
 #endif
 

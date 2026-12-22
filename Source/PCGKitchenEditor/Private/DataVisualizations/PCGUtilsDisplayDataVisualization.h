@@ -70,15 +70,19 @@ public:
 
 	virtual FPCGMetadataDomainID GetDefaultDomainForInspection(const UPCGData* Data) const override
 	{
-		return Data ? PCGUtilsDataDisplay::SummaryDomain : PCGMetadataDomainID::Invalid;
+		if (!Data) { return PCGMetadataDomainID::Invalid; }
+		return ShowElementsFirst(Data) ? PCGMetadataDomainID::Elements : PCGUtilsDataDisplay::SummaryDomain;
 	}
 
 	virtual TArray<FPCGMetadataDomainID> GetAllSupportedDomainsForInspection(const UPCGData* Data) const override
 	{
 		if (!Data) { return {}; }
-		TArray<FPCGMetadataDomainID> Domains = { PCGUtilsDataDisplay::SummaryDomain };
+		const bool bElementsFirst = ShowElementsFirst(Data);
+		TArray<FPCGMetadataDomainID> Domains;
+		if (bElementsFirst) { Domains.Add(PCGMetadataDomainID::Elements); }
+		Domains.Add(PCGUtilsDataDisplay::SummaryDomain);
 		if (Data->IsSupportedMetadataDomainID(PCGMetadataDomainID::Data)) { Domains.Add(PCGMetadataDomainID::Data); }
-		Domains.Add(PCGMetadataDomainID::Elements);
+		if (!bElementsFirst) { Domains.Add(PCGMetadataDomainID::Elements); }
 		return Domains;
 	}
 
@@ -126,6 +130,11 @@ protected:
 	virtual UPCGParamData* MakeTableFor(const DisplayType& Display) const = 0;
 	/** The attribute list's tab name for the element domain. */
 	virtual FString GetElementsDomainName() const { return TEXT("Elements"); }
+	/**
+	 * True to list the element domain first and open it by default, ahead of Summary: for a family whose rows are what
+	 * is inspected most (a GC's Bones). Default: Summary first.
+	 */
+	virtual bool ShowElementsFirst(const UPCGData* Data) const { return false; }
 
 private:
 	/**

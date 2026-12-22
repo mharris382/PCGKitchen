@@ -153,6 +153,23 @@ namespace PCGUtilsDynMeshBoundSelectors
 	 * node show its output pin gold while a bound Selector is wired in (pin types follow connections, not executions).
 	 */
 	PCGKITCHENDYNMESH_API bool AnyIncidentEdgeIsBound(const UPCGSettings* Settings, TConstArrayView<FName> InputPins);
+
+	/**
+	 * Representation = Bound on a selection node (2026-12-21; replaces the materialized Selection): shorthand for that node
+	 * followed by Select | Bind. The Mesh pin, first on the node, takes DynMesh data or Builders.
+	 */
+	inline const FName BoundMeshPin = TEXT("Mesh");
+
+	/** The Mesh pin of a node whose Representation is Bound: DynMesh or Builder, required. */
+	PCGKITCHENDYNMESH_API FPCGPinProperties MakeBoundMeshPin();
+
+	/**
+	 * Binds Selector to each input on BoundMeshPin, exactly as Select | Bind does: one bound Selector per mesh, in input
+	 * order, on OutputPin, with that mesh input's tags. An input that is not DynMesh data or a Builder is an error naming
+	 * NodeName, its index and its type, and is skipped.
+	 */
+	PCGKITCHENDYNMESH_API void EmitBoundToEachMesh(FPCGContext* Context, const UPCGUtilsDynMeshSelectionFactoryData* Selector,
+		FName OutputPin, const FString& NodeName);
 }
 
 /**

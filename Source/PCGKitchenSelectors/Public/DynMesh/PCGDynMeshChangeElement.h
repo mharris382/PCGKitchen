@@ -57,9 +57,9 @@ protected:
 /**
  * Select | Change Element (➔ ●, ➔ △, ➔ ▲): the same selection, as another element type. The input is converted to the
  * target type (the triangles' vertices, the vertices' edges...) and what comes out is fixed to that type, so whatever
- * consumes it gets that selection converted to its own type. Faces ➔ ● ➔ ▲ grows a face selection by its corners'
- * neighbours; ▲ ➔ △ is the faces' edges, outline and inside alike. Allow Partial Inclusion (Advanced) says how the
- * conversion counts an element that is only partly in the input. Drawn compact: the arrow and the target glyph are
+ * consumes it gets that selection converted to its own type. An edge needs both endpoints. A triangle needs all
+ * three vertices or all three edges. Allow Partial Inclusion includes shared boundary elements when converting
+ * to a lower dimension. Drawn compact: the arrow and the target glyph are
  * the whole title.
  */
 UCLASS(BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|DynMesh|Selections",
@@ -100,8 +100,6 @@ protected:
 	virtual TArray<FPCGPinProperties> SelectorInputPinProperties() const override;
 	virtual UPCGUtilsDynMeshSelectionFactoryData* CreateDecoratorFactory(
 		FPCGContext* InContext, const UPCGUtilsDynMeshSelectionFactoryData* ChildSelector) const override;
-	virtual UE::Geometry::EGeometryElementType GetMaterializedOutputElementType(
-		const UPCGDynamicMeshSelectionData* SelectionData) const override;
 };
 
 /**

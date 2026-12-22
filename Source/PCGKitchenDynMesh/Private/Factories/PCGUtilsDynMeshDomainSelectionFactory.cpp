@@ -256,7 +256,10 @@ bool PCGUtilsDynMeshSelectionDomains::ConvertSelection(
 	FGeometryScriptMeshSelection ScriptTo;
 	UGeometryScriptLibrary_MeshSelectionFunctions::ConvertMeshSelection(
 		const_cast<UDynamicMesh*>(DynamicMesh), ScriptFrom, ScriptTo,
-		ToScriptSelectionType(ToElementType), bAllowPartialInclusion);
+		ToScriptSelectionType(ToElementType),
+		// Promotion requires the whole target. Only demotion can include shared boundary elements.
+		bAllowPartialInclusion && (ToElementType == EGeometryElementType::Vertex ||
+			(FromSelection.ElementType == EGeometryElementType::Face && ToElementType == EGeometryElementType::Edge)));
 
 	TArray<int32> ConvertedIDs;
 	const EGeometryScriptIndexType IndexType = ToScriptIndexType(ToElementType);

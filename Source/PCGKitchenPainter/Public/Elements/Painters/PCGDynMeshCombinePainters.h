@@ -27,7 +27,7 @@ protected:
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 };
 
-/** Combines up to four Painters into one channel-aware color Painter. */
+/** Combines up to four Painters into one channel-aware color Painter. Drawn compact. */
 UCLASS(BlueprintType, ClassGroup=(Procedural), Category="PCGUtils|DynMesh|Painters", meta=(Keywords="DynMesh Painter combine merge stack layer"))
 class PCGKITCHENPAINTER_API UPCGDynMeshCombinePaintersProviderSettings
 	: public UPCGUtilsDynMeshFactoryProviderSettings
@@ -39,6 +39,7 @@ public:
 	virtual FName GetDefaultNodeName() const override { return TEXT("DynMeshCombinePainters"); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
+	// Full size on purpose: the R/G/B/A pin labels are the point of the node, and a compact node hides every pin label.
 #endif
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", AdvancedDisplay, meta=(PCG_Overridable))

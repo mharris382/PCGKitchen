@@ -1,4 +1,5 @@
 #include "Elements/Conversion/PCGDynMeshToPoints.h"
+#include "Elements/PCGUtilsDynMeshPinBadge.h"
 
 #include "PCGPin.h"
 #include "Data/PCGDynamicMeshData.h"
@@ -437,5 +438,13 @@ bool FPCGDynMeshToPointsElement::ExecuteInternal(FPCGContext* InContext) const
 
 	return true;
 }
+
+#if WITH_EDITOR
+bool UPCGDynMeshToPointsSettings::GetPinExtraIcon(const UPCGPin* InPin, FName& OutExtraIcon, FText& OutTooltip) const
+{
+	if (Super::GetPinExtraIcon(InPin, OutExtraIcon, OutTooltip)) { return true; }
+	return PCGUtilsDynMeshPinBadge::GetExtraIcon(*this, InPin, OutExtraIcon, OutTooltip);
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE

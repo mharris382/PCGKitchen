@@ -1,37 +1,13 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 64.44 63.6">
-  <defs>
-    <style>
-      .cls-1{opacity:0.35}
-      .cls-2{fill:#ffffff}
-      .cls-3{opacity:0.65}
-    </style>
-    <filter id="filter-1" filterUnits="userSpaceOnUse" x="11.501" y="6.183" width="44.978" height="45.537" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="0"/><feOffset dx="2" dy="2" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.75"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-    <filter id="filter-2" filterUnits="userSpaceOnUse" x="8.062" y="9.035" width="44.978" height="45.537" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="0"/><feOffset dx="2" dy="2" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.75"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-    <filter id="filter-3" filterUnits="userSpaceOnUse" x="4.491" y="11.879" width="44.978" height="45.537" data-vc-blend="multiply" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="0"/><feOffset dx="2" dy="2" result="shadow"/><feFlood flood-color="#000000" flood-opacity="0.75"/><feComposite in2="shadow" operator="in" result="paint"/><feMerge><feMergeNode in="paint"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-  </defs>
-  <title>PCGUtils_Pin_IN_PrimitiveFactories</title>
-  <g id="Layer_12_copy" data-name="Layer 12 copy">
-    <g filter="url(#filter-1)">
-      <g class="cls-1">
-        <path d="M15.501 39.802 L32.762 47.721 L32.762 27.631 L15.501 19.805 Z" class="cls-2"/>
-        <path d="M33.99 10.183 L17.297 17.823 L33.99 25.463 L50.684 17.823 Z" class="cls-2"/>
-        <path d="M35.218 47.721 L52.479 39.802 L52.479 19.805 L35.218 27.631 Z" class="cls-2"/>
-      </g>
-    </g>
-    <g filter="url(#filter-2)">
-      <g class="cls-3">
-        <path d="M12.062 42.653 L29.323 50.573 L29.323 30.483 L12.062 22.657 Z" class="cls-2"/>
-        <path d="M30.551 13.035 L13.857 20.675 L30.551 28.315 L47.245 20.675 Z" class="cls-2"/>
-        <path d="M31.779 50.573 L49.04 42.653 L49.04 22.657 L31.779 30.483 Z" class="cls-2"/>
-      </g>
-    </g>
-    <g filter="url(#filter-3)">
-      <g>
-        <path d="M8.491 45.497 L25.752 53.417 L25.752 33.327 L8.491 25.501 Z" class="cls-2"/>
-        <path d="M26.98 15.879 L10.286 23.519 L26.98 31.158 L43.673 23.519 Z" class="cls-2"/>
-        <path d="M28.208 53.417 L45.469 45.497 L45.469 25.501 L28.208 33.327 Z" class="cls-2"/>
-      </g>
-    </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <path d="M3 5.5L12 1L21 5.5" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(1.2 3.9) scale(.9 .86)">
+  <g fill="none" stroke="#fff" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4.4 7.1L10.4 3.9 M13.6 3.9L19.6 7.1 M20.6 9.8L18.5 18.7 M16.2 20.5H7.8 M5.5 18.7L3.4 9.8 M11.4 4.7L6.6 18.8 M7.4 19.35L19.6 9.15"/>
+    <circle cx="12" cy="3" r="1.85"/>
+    <circle cx="3" cy="8" r="1.85"/>
+    <circle cx="21" cy="8" r="1.85"/>
+    <circle cx="6" cy="20.5" r="1.85"/>
+    <circle cx="18" cy="20.5" r="1.85"/>
+  </g>
   </g>
 </svg>

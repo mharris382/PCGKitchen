@@ -298,6 +298,50 @@ namespace PCGUtilsDynMeshBoundSelectors
 		}
 		return false;
 	}
+
+	FPCGPinProperties MakeBoundMeshPin()
+	{
+		FPCGDataTypeIdentifier MeshTypes(EPCGDataType::DynamicMesh);
+		MeshTypes |= FPCGDataTypeIdentifier(FPCGUtilsDynMeshBuilderFactoryDataTypeInfo::AsId());
+		FPCGPinProperties Pin(BoundMeshPin, MoveTemp(MeshTypes), true, true);
+		Pin.SetRequiredPin();
+#if WITH_EDITOR
+		Pin.Tooltip = NSLOCTEXT("PCGUtilsDynMeshBoundSelectors", "BoundMeshPinTooltip",
+			"Required (Representation is Bound). The DynMesh data or Builders to bind the Selector to: one bound Selector per "
+			"input, as Select | Bind makes. Binding does not change what is selected; inspecting the output (A) shows the "
+			"selection on this mesh.");
+#endif
+		return Pin;
+	}
+
+	void EmitBoundToEachMesh(FPCGContext* Context, const UPCGUtilsDynMeshSelectionFactoryData* Selector,
+		FName OutputPin, const FString& NodeName)
+	{
+		if (!Context || !Selector) { return; }
+		const TArray<FPCGTaggedData> Meshes = Context->InputData.GetInputsByPin(BoundMeshPin);
+		for (int32 Index = 0; Index < Meshes.Num(); ++Index)
+		{
+			const UPCGData* Data = Meshes[Index].Data;
+			const bool bMeshOrBuilder = Cast<UPCGDynamicMeshData>(Data) != nullptr ||
+				Cast<UPCGUtilsDynMeshBuilderFactoryData>(Data) != nullptr;
+			const UPCGData* Target = bMeshOrBuilder ? NormalizeTarget(Data) : nullptr;
+			if (!Target)
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(NSLOCTEXT("PCGUtilsDynMeshBoundSelectors", "BoundMeshNotAMesh",
+					"{0}: Mesh input {1} is {2}; Representation Bound takes DynMesh data or a Builder. It was skipped."),
+					FText::FromString(NodeName), FText::AsNumber(Index),
+					FText::FromString(Data ? Data->GetClass()->GetName() : FString(TEXT("empty")))), Context);
+				continue;
+			}
+			const UPCGData* Targets[] = { Target };
+			UPCGDynMeshBoundSelectionFactoryData* Bound = Bind(Context, Selector, Targets, NodeName);
+			if (!Bound) { continue; }
+			FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
+			Output.Data = Bound;
+			Output.Pin = OutputPin;
+			Output.Tags = Meshes[Index].Tags;
+		}
+	}
 }
 
 const UE::Geometry::FDynamicMeshPolygroupAttribute* PCGUtilsDynMeshRegionLayers::FindLayer(

@@ -136,7 +136,6 @@ void UPCGDynMeshPolyGroupEdgesSelectionFactoryData::AddToCrc(FArchiveCrc32& Ar, 
 
 UPCGDynMeshPolyGroupEdgesSelectionSettings::UPCGDynMeshPolyGroupEdgesSelectionSettings()
 {
-	SelectionElementType = EPCGUtilsDynMeshSelectionElementType::Edge;
 }
 
 #if WITH_EDITOR
@@ -149,7 +148,7 @@ FText UPCGDynMeshPolyGroupEdgesSelectionSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("Tooltip", "Selects the modelling edges of a mesh: edges whose two faces are in different PolyGroups, as Modeling Mode's PolyGroup selection does, plus open boundary edges by default. "
 		"The diagonals that split each quad into two triangles are never selected, because both triangles of a quad share a group. Reads the default PolyGroups or a named PolyGroup layer; "
-		"can keep only the outline of one group or the border between two. Edge native: vertex and face consumers get the converted result. Supports reusable Selector and materialized Selection modes.");
+		"can keep only the outline of one group or the border between two. Edge native: vertex and face consumers get the converted result. Representation Bound binds it to a mesh.");
 }
 #endif
 

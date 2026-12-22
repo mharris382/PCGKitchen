@@ -30,9 +30,9 @@ TArray<FPCGPreConfiguredSettingsInfo> UPCGUtilsDynMeshSelectionOperationSettings
 		{SelectorIndex,
 			DisplayName,
 			LOCTEXT("SelectorPresetTooltip",
-				"Authors the selection as a deferred, composable Selector. Switch Representation on the placed "
-				"node to materialize a mesh-bound Selection instead."),
-			LOCTEXT("SelectorPresetSearchHints", "select selector selection deferred materialized DynMesh")}
+				"Decorates a Selector. Set Representation (Advanced) to Bound on the placed node to bind the result to a "
+				"mesh, as Select | Bind does."),
+			LOCTEXT("SelectorPresetSearchHints", "select selector selection bound bind DynMesh")}
 	};
 }
 
@@ -47,7 +47,8 @@ bool UPCGUtilsDynMeshSelectionOperationSettings::ApplyRepresentationPreset(
 	}
 	if (PreconfiguredIndex == SelectionIndex)
 	{
-		OutMode = EPCGUtilsDynMeshSelectionOperationMode::Selection;
+		// The withdrawn Selection preset: what it made is Bound now.
+		OutMode = EPCGUtilsDynMeshSelectionOperationMode::Bound;
 		return true;
 	}
 	return false;
@@ -137,16 +138,17 @@ void UPCGUtilsDynMeshSelectionOperationSettings::ApplyDeprecationBeforeUpdatePin
 		InOutNode->RenameInputPin(TEXT("Seed Factory"), TEXT("Seed Selector"));
 		InOutNode->RenameInputPin(TEXT("Region Factory"), TEXT("Region Selector"));
 		InOutNode->RenameOutputPin(TEXT("Selection Factory"), TEXT("Selector"));
-		InOutNode->RenameOutputPin(TEXT("Boundary"), PCGUtilsDynMeshSelectionOperationConstants::SelectionPin);
+		// The materialized Selection's output (withdrawn 2026-12-21; it loads as Bound) is the Selector pin. Its
+		// Selection input took DynMesh Selection data, which nothing takes now: that wire is dropped on load.
+		InOutNode->RenameOutputPin(TEXT("Boundary"), PCGUtilsDynMeshSelectionFactoryConstants::OutputPin);
+		InOutNode->RenameOutputPin(PCGUtilsDynMeshSelectionOperationConstants::SelectionPin, PCGUtilsDynMeshSelectionFactoryConstants::OutputPin);
 	}
 }
 #endif
 
 FName UPCGUtilsDynMeshSelectionOperationSettings::GetMainOutputPin() const
 {
-	return OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Selection
-		? PCGUtilsDynMeshSelectionOperationConstants::SelectionPin
-		: PCGUtilsDynMeshSelectionFactoryConstants::OutputPin;
+	return PCGUtilsDynMeshSelectionFactoryConstants::OutputPin;
 }
 
 const FPCGDataTypeBaseId& UPCGUtilsDynMeshSelectionOperationSettings::GetFactoryTypeId() const
@@ -207,8 +209,11 @@ FPCGDataTypeIdentifier UPCGUtilsDynMeshSelectionOperationSettings::GetCurrentPin
 	{
 		return Super::GetCurrentPinTypesID(InPin);
 	}
-	if (OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Selector &&
-		InPin->Properties.Label == PCGUtilsDynMeshSelectionFactoryConstants::OutputPin)
+	if (OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Bound)
+	{
+		return FPCGDataTypeIdentifier(FPCGUtilsDynMeshBoundSelectionFactoryDataTypeInfo::AsId());
+	}
+	if (InPin->Properties.Label == PCGUtilsDynMeshSelectionFactoryConstants::OutputPin)
 	{
 		TArray<FName> Labels;
 		for (const FPCGPinProperties& Pin : SelectorInputPinProperties()) { Labels.Add(Pin.Label); }
@@ -221,40 +226,30 @@ FPCGDataTypeIdentifier UPCGUtilsDynMeshSelectionOperationSettings::GetCurrentPin
 	return InPin->Properties.AllowedTypes;
 }
 
-UE::Geometry::EGeometryElementType
-UPCGUtilsDynMeshSelectionOperationSettings::GetMaterializedOutputElementType(
-	const UPCGDynamicMeshSelectionData* SelectionData) const
-{
-	return SelectionData
-		? SelectionData->GetSelection().ElementType
-		: UE::Geometry::EGeometryElementType::Face;
-}
-
 TArray<FPCGPinProperties> UPCGUtilsDynMeshSelectionOperationSettings::InputPinProperties() const
 {
-	if (OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Selector)
-	{
-		return SelectorInputPinProperties();
-	}
-
 	TArray<FPCGPinProperties> Pins;
-	Pins.Emplace_GetRef(
-		PCGUtilsDynMeshSelectionOperationConstants::SelectionPin,
-		FPCGDataTypeIdentifier(UPCGDynamicMeshSelectionData::StaticClass()), true, true).SetRequiredPin();
+	if (OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Bound)
+	{
+		// The mesh the output is bound to, first: what the output describes.
+		Pins.Add(PCGUtilsDynMeshBoundSelectors::MakeBoundMeshPin());
+	}
+	Pins.Append(SelectorInputPinProperties());
 	return Pins;
 }
 
 TArray<FPCGPinProperties> UPCGUtilsDynMeshSelectionOperationSettings::OutputPinProperties() const
 {
-	if (OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Selector)
+	TArray<FPCGPinProperties> Pins = Super::OutputPinProperties();
+	if (OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Bound)
 	{
-		return Super::OutputPinProperties();
+		for (FPCGPinProperties& Pin : Pins)
+		{
+			Pin.AllowedTypes = FPCGDataTypeIdentifier(FPCGUtilsDynMeshBoundSelectionFactoryDataTypeInfo::AsId());
+			// One bound Selector per mesh.
+			Pin.bAllowMultipleData = true;
+		}
 	}
-
-	TArray<FPCGPinProperties> Pins;
-	Pins.Emplace_GetRef(
-		PCGUtilsDynMeshSelectionOperationConstants::SelectionPin,
-		FPCGDataTypeIdentifier(UPCGDynamicMeshSelectionData::StaticClass()), true, true).SetRequiredPin();
 	return Pins;
 }
 
@@ -270,109 +265,50 @@ bool FPCGUtilsDynMeshSelectionOperationElement::ExecuteInternal(FPCGContext* Con
 		Context->GetInputSettings<UPCGUtilsDynMeshSelectionOperationSettings>();
 	check(Settings);
 
-	if (Settings->OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Selector)
+	UPCGUtilsDynMeshSelectionFactoryData* Selector = Cast<UPCGUtilsDynMeshSelectionFactoryData>(Settings->CreateFactory(Context));
+	if (!Selector)
 	{
-		UPCGUtilsDynMeshFactoryData* Selector = Settings->CreateFactory(Context);
-		if (!Selector)
-		{
-			return true;
-		}
-
-		if (!Selector->Prepare(Context))
-		{
-			PCGLog::LogErrorOnGraph(LOCTEXT("SelectorPreparationFailed", "Selector preparation failed."), Context);
-			return true;
-		}
-
-		for (const FPCGPinProperties& InputPin : Settings->InputPinProperties())
-		{
-			for (const FPCGTaggedData& TaggedData : Context->InputData.GetInputsByPin(InputPin.Label))
-			{
-				Selector->AddDataDependency(TaggedData.Data);
-			}
-		}
-
-		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
-		Output.Data = Selector;
-		Output.Pin = Settings->GetMainOutputPin();
 		return true;
 	}
 
-	for (const FPCGTaggedData& Input : Context->InputData.GetInputsByPin(
-		PCGUtilsDynMeshSelectionOperationConstants::SelectionPin))
+	if (!Selector->Prepare(Context))
 	{
-		const UPCGDynamicMeshSelectionData* SelectionData = Cast<const UPCGDynamicMeshSelectionData>(Input.Data);
-		if (!SelectionData || !SelectionData->GetSourceMeshData())
-		{
-			PCGLog::LogWarningOnGraph(
-				LOCTEXT("InvalidSelection", "Selection operation skipped invalid selection data or a missing source mesh."), Context);
-			continue;
-		}
-
-		const UPCGDynamicMeshData* MeshData = SelectionData->GetSourceMeshData();
-		const UDynamicMesh* DynamicMesh = MeshData->GetDynamicMesh();
-		const UE::Geometry::FDynamicMesh3* Mesh = DynamicMesh ? DynamicMesh->GetMeshPtr() : nullptr;
-		if (!Mesh)
-		{
-			continue;
-		}
-
-		UPCGUtilsDynMeshLiteralSelectionFactoryData* LiteralSelector =
-			PCGUtilsAsyncObjects::NewObject<UPCGUtilsDynMeshLiteralSelectionFactoryData>(Context);
-		LiteralSelector->SelectionData = SelectionData;
-		LiteralSelector->bAllowPartialInclusion = Settings->bAllowPartialInclusion;
-
-		UPCGUtilsDynMeshSelectionFactoryData* Decorator =
-			Settings->CreateConfiguredDecorator(Context, LiteralSelector);
-		if (!Decorator || !Decorator->Prepare(Context))
-		{
-			PCGLog::LogErrorOnGraph(
-				LOCTEXT("DecoratorPreparationFailed", "Selection decorator preparation failed."), Context);
-			continue;
-		}
-
-		FPCGUtilsDynMeshSelectionDomain Domain;
-		// A fixed Selection Domain is also the output Selection's type; Auto keeps the decorator's own choice.
-		if (!Decorator->GetFixedElementType(Domain.ElementType))
-		{
-			Domain.ElementType = Settings->GetMaterializedOutputElementType(SelectionData);
-		}
-		Domain.TopologyType = UE::Geometry::EGeometryTopologyType::Triangle;
-		FPCGUtilsDynMeshSelectionEvaluationContext EvaluationContext(MeshData, *Mesh, Domain);
-		UE::Geometry::FGeometrySelection ResultSelection;
-		if (!PCGUtilsDynMeshSelectionFactories::EvaluateFactory(
-			Decorator, EvaluationContext, Context, ResultSelection))
-		{
-			PCGLog::LogErrorOnGraph(
-				LOCTEXT("DecoratorEvaluationFailed", "Selection decorator evaluation failed."), Context);
-			continue;
-		}
-
-		UPCGDynamicMeshSelectionData* OutputData =
-			PCGUtilsAsyncObjects::NewObject<UPCGDynamicMeshSelectionData>(Context);
-		OutputData->Initialize(SelectionData->GetSourceMeshData(), MoveTemp(ResultSelection));
-		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef(Input);
-		Output.Data = OutputData;
-		Output.Pin = PCGUtilsDynMeshSelectionOperationConstants::SelectionPin;
+		PCGLog::LogErrorOnGraph(LOCTEXT("SelectorPreparationFailed", "Selector preparation failed."), Context);
+		return true;
 	}
 
+	for (const FPCGPinProperties& InputPin : Settings->SelectorInputPinProperties())
+	{
+		for (const FPCGTaggedData& TaggedData : Context->InputData.GetInputsByPin(InputPin.Label))
+		{
+			Selector->AddDataDependency(TaggedData.Data);
+		}
+	}
+
+	if (Settings->OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Bound)
+	{
+#if WITH_EDITOR
+		const FString NodeName = Settings->GetUndecoratedNodeTitle().ToString();
+#else
+		const FString NodeName = Settings->GetClass()->GetName();
+#endif
+		PCGUtilsDynMeshBoundSelectors::EmitBoundToEachMesh(Context, Selector, PCGUtilsDynMeshSelectionFactoryConstants::OutputPin, NodeName);
+		return true;
+	}
+
+	FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
+	Output.Data = Selector;
+	Output.Pin = PCGUtilsDynMeshSelectionFactoryConstants::OutputPin;
 	return true;
 }
 
 void FPCGUtilsDynMeshSelectionOperationElement::DisabledPassThroughData(FPCGContext* Context) const
 {
-	if (!Context)
+	if (Context)
 	{
-		return;
-	}
-	const UPCGUtilsDynMeshSelectionOperationSettings* Settings =
-		Context->GetInputSettings<UPCGUtilsDynMeshSelectionOperationSettings>();
-	if (Settings && Settings->OperationMode == EPCGUtilsDynMeshSelectionOperationMode::Selector)
-	{
+		// A Selector is not its input: a disabled decorator outputs nothing.
 		Context->OutputData.TaggedData.Reset();
-		return;
 	}
-	IPCGElement::DisabledPassThroughData(Context);
 }
 
 #undef LOCTEXT_NAMESPACE

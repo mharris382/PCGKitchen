@@ -400,11 +400,13 @@ Tests: `PCGUtils.DynMesh.Contract.MinThicknessKeepsThinPartsThick`.
 ### Select | Change Element (➔ ●, ➔ △, ➔ ▲, ➔🦴)
 
 Added 2026-12-15. A compact node whose only job is to convert a Selector to another element type. Its title is the
-target: `➔ ●` vertices, `➔ △` edges, `➔ ▲` triangles. It evaluates its input Selector in the consumer's element type
-and does nothing else; the conversion is the one every DynMesh selector with a fixed Selection Domain uses (see
-Conversion above), so **Allow Partial Inclusion** (advanced) decides whether an element is selected when any of its
-parts is or only when all of them are. Triangles ➔ ● gives the triangles' corners; ● read back as triangles gives
-every triangle touching a selected corner.
+target: `➔ ●` vertices, `➔ △` edges, `➔ ▲` triangles. The target fixes the domain of the output.
+When converting vertices to edges, both endpoints must be selected. A triangle needs all three of its vertices
+or all three of its edges. A square rim without its diagonal therefore selects neither triangle of a triangulated quad.
+
+**Allow Partial Inclusion** includes shared boundaries when converting to a lower dimension. By default, the two top
+triangles of a box give four corners or five edges including the diagonal. Converting either set back to triangles
+returns just the top. Disable the option on the source to exclude elements shared with unselected neighbours.
 
 It works as a Selector (the default) or, like the other selection operations, on a DynMesh Selection. Palette entries:
 `Select | Change Element ➔ ●`, `➔ △`, `➔ ▲`.
@@ -477,7 +479,7 @@ Voxel compound's pin: the matching `Selector | To` node is inserted, as on any p
 
 | Family | Palette entries | Node (class) | Input pin | Output |
 |---|---|---|---|---|
-| DynMesh | `Select \| AND`, `Select \| OR`, `Select \| NOT` | `UPCGDynMeshCompoundSelectorSettings` | `Selectors` | DynMesh Selector (or a Selection, with Candidates, in the Selection representation) |
+| DynMesh | `Select \| AND`, `Select \| OR`, `Select \| NOT` | `UPCGDynMeshCompoundSelectorSettings` | `Selectors` | DynMesh Selector (bound to each mesh on a Mesh pin in the Bound representation) |
 | GC | `GC \| Select \| AND`, `OR`, `NOT` | `UPCGGeometryCollectionCompoundSelectorSettings` | `Selection` | GC Selection |
 | Voxel | `Voxel \| Select \| AND`, `OR`, `NOT` | `UPCGVoxelCompoundSelectorSettings` | `Selectors` | Voxel Selector |
 
@@ -499,7 +501,7 @@ The rules every family shares:
 Family details:
 
 - **DynMesh** (moved from PCGUtilsDynMesh with redirects, see below) keeps everything it had: Selection Domain,
-  Invert, the Selection representation with its Candidates pin, bound compositors (a gold output when an input is
+  Invert, the Bound representation with its Mesh pin (it replaced the Selection representation on 2026-12-21), bound compositors (a gold output when an input is
   bound), Builder parity, and the old preset indices. It tests per element in the consumer's type.
 - **GC** sees each input as a bone set and combines the sets. NOT is the complement over every bone of the
   collection, clusters and root included, as an inverted GC selection is. Subtract is `AND(A, NOT(B))`.
@@ -531,6 +533,17 @@ in PCGUtilsDynMesh, its data `UPCGDynMeshSelectionFactoryGroupData`, its enum
 
 The Selector pin wears the same selector icon as the DynMesh and Voxel Selector pins (registered by PCGUtilsEditor);
 its colour stays the neutral slate.
+
+Selector pin artwork, in both directions and whether wired or not: a hollow checked box is a reusable rule; a solid
+box with a cut-out check is a Bound Selector, one that carries its geometry (Select | Bind, a topology Result, the
+Selected output). A pin that takes both kinds shows the hollow box. A DynMesh process fed a GC keeps its split
+DynMesh | GC Selector icon.
+
+An input that takes DynMesh data and Builders (the main input of a DynMesh operation such as Bevel Edges, Merge,
+To Points, the Mesh pin of Bind) keeps its DynMesh socket and gets a small mesh glyph beside its label. The glyph is
+grey with nothing wired, purple with only DynMesh data wired, Builder orange with only Builders, and light grey for a
+mix or an upstream type that is not resolved yet. Its tooltip says what the pin takes. Builder-only pins have no
+glyph: their socket is already the mesh shape. `PCGUtils.PinIcons.*` checks all of this.
 
 Tests: `PCGUtils.Selectors.Compound.*` (Selector and Voxel truth tables, NotArityError, HardTypedPins,
 CacheIdentity, Redirects, Palette, DynMeshInPainterSwitch, SelectorPinIcons), `PCGUtils.Selectors.GC.Compound`,
@@ -679,14 +692,23 @@ gold and are drawn on the meshes they came with; rule Selectors stay yellow and 
 Selector decorators stay bound when fed a bound Selector. A bound Selector selects exactly what its rule selects. See
 `Docs/PCGUtilsDynMesh.md`, "Debugging selections and Builders".
 
+**Representation: Bound** (2026-12-21) is the same thing without the extra node. Every DynMesh selection node (the
+Select | By ... queries, AND / OR / NOT, and the decorators such as Expand, Contract, Connected and Boundary) has
+Representation under Settings' Advanced fold. Selector (the default) outputs the Selector. Bound adds a **Mesh** pin,
+first on the node, that takes DynMesh data or Builders, and outputs the Selector bound to each of them: exactly what
+the node followed by Select | Bind gives. It replaced the materialized Selection representation, which evaluated the
+Selector into DynMesh Selection data; saved graphs that used it load as Bound (the ini redirects the enum value, and
+the old Candidates pin is renamed Mesh). A DynMesh Selection wired into the old pins is not accepted any more, and that
+wire is dropped on load. Invert sits at the bottom of Settings on every selector.
+
 ## The Selected output
 
-Every DynMesh process node with a Selector input has a gold **Selected** output (2026-12-09), last among its pins:
-the Selector it received, bound (as by Select | Bind) to the data on its main input. Inspect it, or wire it into a
-Debug node, to see exactly what the node worked on. Wire it into the next node's Selector to work on the same
-elements. It lives in the process base (`UPCGUtilsDynMeshProcessBaseSettings::SelectedOutput`, a
-`FPCGUtilsDynMeshSelectorOutputSettings` with an optional Tag), so every process node gets it without code of its own.
-The base element emits it in `PostExecuteInternal`, whichever executor ran.
+Topology-preserving DynMesh processes can expose **Selected**, the input rule bound to the input mesh.
+Inspect this pin to see where the rule applied. Passing it on evaluates the rule again on the next mesh.
+
+Processes that change topology omit this pin, even if the old graph enabled it. Replace old wires with **Select | Bind**
+before the operation for an input preview, or choose a named output for the edited geometry. For example, connect
+**Bevel Edges → Enclosed Faces** to the Selector on **Inset Faces** to inset the surviving top of a rim-beveled box.
 
 - **Bound to the input.** The Selector was evaluated on the input, so that is what it is bound to: the meshes, a
   selection's mesh, or the Builders on the main input. Like every bound Selector, a consumer evaluates the rule on the
@@ -695,7 +717,7 @@ The base element emits it in `PostExecuteInternal`, whichever executor ran.
   Selected carries only the Selector, bound to that selection's mesh, not the intersection.
 - **No Selector, nothing emitted.** Downstream that reads as no Selector (the whole mesh), which is what the node used.
 - **Cost.** Binding evaluates nothing. Unwired, the output costs one small object per execution and no geometry work.
-- **Which nodes.** Nodes whose `InputPinProperties` include the Selector pin. **DynMesh | Separate Selection** already
+- **Which nodes.** Topology-preserving nodes whose `InputPinProperties` include the Selector pin. **DynMesh | Separate Selection** already
   has an output named Selected (the separated mesh) and so does not offer it (`OffersSelectedOutput`).
 - **Defaults.** Off for new nodes (2026-12-10): it only means something once a Selector is wired, so you turn it on
   when you want it. It was on by default from 2026-12-09. The base's `Serialize` puts back what the save never wrote,

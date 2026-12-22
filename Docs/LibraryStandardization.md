@@ -8,8 +8,9 @@
   input collection, and per-execution operation infrastructure belong in PCGUtilsCore, not PCGUtils.
 - Priority remains fundamental factory state. Ordering semantics belong to each consuming family:
   selection short-circuit precedence is descending; existing Builder composition order is unchanged.
-- One public selection element implements each algorithm. Selector is the default representation; Selection
-  materializes the same logic. Representation presets use centrally formatted suffixes and searchable keywords.
+- One public selection element implements each algorithm. Selector is the default representation; Bound
+  (Advanced, since 2026-12-21; it replaced the materialized Selection) binds the same Selector to each mesh on a
+  Mesh pin, as Select | Bind does. Representation presets use centrally formatted suffixes and searchable keywords.
 - Public terminology is family-specific: Selector, Builder, Painter. Factory and Provider remain internal terms.
 - Processor capability changes in this pass are editor/UX only. Existing selection requirements, domain
   conversion, output behavior, and the shared runtime resolver remain authoritative.

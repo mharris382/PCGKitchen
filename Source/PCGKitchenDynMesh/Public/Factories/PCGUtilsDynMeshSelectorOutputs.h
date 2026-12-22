@@ -61,7 +61,9 @@ enum class EPCGUtilsDynMeshLayerRuleTermKind : uint8
 	/** Edges with a face whose value is in Values on one side and a face whose value is in OtherValues on the other. */
 	Interface,
 	/** Open edges (one face only) whose face has a value in Values. */
-	OpenEdges
+	OpenEdges,
+	/** Planar face patches completely surrounded by the given region. */
+	EnclosedFaces
 };
 
 /** One term of a layer rule. A rule selects the union of its terms. */
@@ -88,7 +90,7 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshLayerRuleTerm
 	UPROPERTY()
 	bool bFacesInFaceDomain = true;
 
-	bool IsEdgeTerm() const { return Kind != EPCGUtilsDynMeshLayerRuleTermKind::Faces; }
+	bool IsEdgeTerm() const { return Kind == EPCGUtilsDynMeshLayerRuleTermKind::Interface || Kind == EPCGUtilsDynMeshLayerRuleTermKind::OpenEdges; }
 };
 
 /**
@@ -111,6 +113,7 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshLayerRule
 
 	/** Faces with any of Values. */
 	FPCGUtilsDynMeshLayerRule& AddFaces(TArray<int32> Values);
+	FPCGUtilsDynMeshLayerRule& AddEnclosedFaces(TArray<int32> BorderValues);
 	/** Edges between a face in Values and a face in OtherValues (empty: any value not in Values). */
 	FPCGUtilsDynMeshLayerRule& AddInterface(TArray<int32> Values, TArray<int32> OtherValues, bool bFacesInFaceDomain = true);
 	/** Open edges of faces with any of Values. */

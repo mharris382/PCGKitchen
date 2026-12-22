@@ -14,6 +14,13 @@ FPCGUtilsDynMeshLayerRule& FPCGUtilsDynMeshLayerRule::AddFaces(TArray<int32> Val
 	return *this;
 }
 
+FPCGUtilsDynMeshLayerRule& FPCGUtilsDynMeshLayerRule::AddEnclosedFaces(TArray<int32> BorderValues)
+{
+	AddFaces(MoveTemp(BorderValues));
+	Terms.Last().Kind = EPCGUtilsDynMeshLayerRuleTermKind::EnclosedFaces;
+	return *this;
+}
+
 FPCGUtilsDynMeshLayerRule& FPCGUtilsDynMeshLayerRule::AddInterface(TArray<int32> Values, TArray<int32> OtherValues, bool bFacesInFaceDomain)
 {
 	FPCGUtilsDynMeshLayerRuleTerm& Term = Terms.AddDefaulted_GetRef();
@@ -85,11 +92,45 @@ TSet<int32> FPCGUtilsDynMeshLayerRule::Evaluate(const UE::Geometry::FDynamicMesh
 
 	for (const FPCGUtilsDynMeshLayerRuleTerm& Term : Terms)
 	{
-		if (Term.Kind == EPCGUtilsDynMeshLayerRuleTermKind::Faces)
+		if (!Term.IsEdgeTerm())
 		{
+			const bool bEnclosed = Term.Kind == EPCGUtilsDynMeshLayerRuleTermKind::EnclosedFaces;
+			TSet<int32> Inside;
+			if (bEnclosed)
+			{
+				// Flood the remaining surface without crossing the bevel. The box sides and bottom
+				// also meet the rim, but belong to a non-planar component. Internal diagonals are fine.
+				TSet<int32> Visited;
+				TArray<int32> Patch;
+				for (const int32 Seed : Mesh.TriangleIndicesItr())
+				{
+					if (Visited.Contains(Seed) || Term.Values.Contains(Value(Seed))) { continue; }
+					const FVector3d Normal = Mesh.GetTriNormal(Seed);
+					bool bFlatAndClosed = true;
+					bool bTouchesBorder = false;
+					Patch.Reset();
+					Patch.Add(Seed);
+					Visited.Add(Seed);
+					for (int32 Index = 0; Index < Patch.Num(); ++Index)
+					{
+						const int32 Face = Patch[Index];
+						if (Normal.Dot(Mesh.GetTriNormal(Face)) < 1.0 - UE_DOUBLE_KINDA_SMALL_NUMBER) { bFlatAndClosed = false; }
+						const FIndex3i Neighbors = Mesh.GetTriNeighbourTris(Face);
+						for (const int32 Next : { Neighbors.A, Neighbors.B, Neighbors.C })
+						{
+							if (Next == INDEX_NONE) { bFlatAndClosed = false; continue; }
+							if (Term.Values.Contains(Value(Next))) { bTouchesBorder = true; continue; }
+							if (Visited.Contains(Next)) { continue; }
+							Visited.Add(Next);
+							Patch.Add(Next);
+						}
+					}
+					if (bFlatAndClosed && bTouchesBorder) { Inside.Append(Patch); }
+				}
+			}
 			for (const int32 TriangleID : Mesh.TriangleIndicesItr())
 			{
-				if (!Term.Values.Contains(Value(TriangleID))) { continue; }
+				if (bEnclosed ? !Inside.Contains(TriangleID) : !Term.Values.Contains(Value(TriangleID))) { continue; }
 				switch (ElementType)
 				{
 				case EGeometryElementType::Edge:
@@ -163,6 +204,9 @@ FString FPCGUtilsDynMeshLayerRule::Describe() const
 	{
 		switch (Term.Kind)
 		{
+		case EPCGUtilsDynMeshLayerRuleTermKind::EnclosedFaces:
+			Parts.Add(TEXT("faces enclosed by ") + Join(Term.Values));
+			break;
 		case EPCGUtilsDynMeshLayerRuleTermKind::Faces:
 			Parts.Add(TEXT("faces ") + Join(Term.Values));
 			break;

@@ -59,6 +59,9 @@ gaps and overlaps appear between them. That is expected, and often the point (ga
 
 - A piece may not come back with different triangles. The piece is refused, keeps its input geometry, and the error
   names the bone. One error is logged per input, with the first refused bone and how many more there were.
+- An operation may instead ask for some of a piece's triangles to be hidden (the collection keeps them, invisible), or for
+  the whole piece to be removed, which publishes a structural revision with the piece pruned. Offset Surface does this
+  with Limit Weld and Thin Islands Delete.
 - A position that is not a finite number is refused the same way.
 - If the first piece's operation fails, the rest are not run and that input has no output.
 - Output Selection Data, output properties, Selector outputs, the mesh ID and Cache Result describe a mesh; they are
@@ -79,3 +82,12 @@ corner. Normals are recomputed per collection vertex, so hard corners stay hard.
 `PublishRevision` and a geometry-only mutation.
 
 Operations run with `bIsIsland` set, so a per-run summary goes to the island report and is logged once per input.
+
+**Piece contacts and whole-input context (2026-12-21).** Before any piece runs, the base asks the operation
+`WantsPieceContacts(Pieces, bHasPieceSelectors, Request)`; if it does, the session's `ComputeContacts` classifies every
+face of every piece as None, Exposed, against a piece of this session (with its index), or against one that is not (the
+GC session runs `PCGUtilsGeometryCollectionSurface::ComputeFaceCoverage` once over the collection). Then
+`PreparePieceSet` builds one immutable context for the input (contacts, every piece's own `@Data` values) that each
+piece's invocation receives as `PieceSet` with its `PieceIndex`. An operation reports removal or hiding through
+`FPCGUtilsDynMeshProcessOutcome::bRemovePiece` and `HidePieceTriangles`, which the base copies onto the piece before
+`GiveBack`.

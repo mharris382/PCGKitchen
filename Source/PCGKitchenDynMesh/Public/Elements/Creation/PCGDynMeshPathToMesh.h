@@ -176,7 +176,7 @@ public:
 
 	/**
 	 * Above 0, extrudes the fill into a solid this thick, toward the side the faces point. In @Data mode, a
-	 * required numeric @Data attribute on each input (default @Data.Thickness, must be 0 or more); a missing or
+	 * required numeric @Data attribute on each input (default @Data.PathHeight, which Get Path Data writes; must be 0 or more); a missing or
 	 * non-numeric attribute fails that input, the constant is not a fallback.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Extrusion", meta = (PCG_Overridable))

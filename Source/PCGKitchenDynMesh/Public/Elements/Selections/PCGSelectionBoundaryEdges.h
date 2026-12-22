@@ -43,6 +43,4 @@ protected:
 	virtual UPCGUtilsDynMeshSelectionFactoryData* CreateDecoratorFactory(
 		FPCGContext* InContext,
 		const UPCGUtilsDynMeshSelectionFactoryData* ChildSelector) const override;
-	virtual UE::Geometry::EGeometryElementType GetMaterializedOutputElementType(
-		const UPCGDynamicMeshSelectionData* SelectionData) const override;
 };

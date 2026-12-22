@@ -69,7 +69,12 @@ struct PCGKITCHENCORE_API FPCGUtilsPointShorthandBase
 	}
 
 protected:
-	void InitAttribute(FName InDefaultAttribute) { Attribute.SetAttributeName(InDefaultAttribute); }
+	/** Parses the default as a selector, so '@Data.Name' means the @Data attribute Name, not an attribute of that literal name. */
+	void InitAttribute(FName InDefaultAttribute)
+	{
+		if (InDefaultAttribute.IsNone()) { Attribute.SetAttributeName(NAME_None); }
+		else { Attribute.Update(InDefaultAttribute.ToString()); }
+	}
 };
 
 namespace PCGUtilsPointShorthands

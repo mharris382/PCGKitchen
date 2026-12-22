@@ -122,6 +122,15 @@ bool FPCGUtilsFactoryProviderElement::ExecuteInternal(FPCGContext* Context) cons
 	return true;
 }
 
+FPCGDataTypeIdentifier UPCGUtilsFactoryProviderSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
+{
+	if (InPin && InPin->IsOutputPin())
+	{
+		return InPin->Properties.AllowedTypes;
+	}
+	return Super::GetCurrentPinTypesID(InPin);
+}
+
 bool FPCGUtilsFactoryProviderElement::CanExecuteOnlyOnMainThread(FPCGContext* Context) const
 {
 	const UPCGUtilsFactoryProviderSettings* Settings =

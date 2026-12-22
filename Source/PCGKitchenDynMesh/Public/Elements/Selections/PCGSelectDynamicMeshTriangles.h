@@ -49,8 +49,9 @@ class PCGKITCHENDYNMESH_API UPCGSelectDynamicMeshTrianglesSettings : public UPCG
 public:
 	UPCGSelectDynamicMeshTrianglesSettings()
 	{
-		Representation = EPCGUtilsDynMeshSelectionRepresentation::Selection;
-		SelectionElementType = EPCGUtilsDynMeshSelectionElementType::Triangle;
+		// Saved graphs stored no Representation while it was this class default (the materialized Selection), so they
+		// load as Bound, its replacement. Placing from the palette sets Selector (ApplyRepresentationPreset).
+		Representation = EPCGUtilsDynMeshSelectionRepresentation::Bound;
 	}
 
 #if WITH_EDITOR

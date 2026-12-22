@@ -269,9 +269,10 @@ UPCGDynMeshExtrudeAlongPathSettings::UPCGDynMeshExtrudeAlongPathSettings()
 {
 	// Paths are point data, whose default domain is the points: the attributes must name @Data explicitly.
 	Width.Constant = 100.0;
-	Width.Attribute.Update(TEXT("@Data.Width"));
+	// The names Get Path Data writes, so a path from it sizes the extrusion with no renaming.
+	Width.Attribute.Update(TEXT("@Data.PathWidth"));
 	Height.Constant = 100.0;
-	Height.Attribute.Update(TEXT("@Data.Height"));
+	Height.Attribute.Update(TEXT("@Data.PathHeight"));
 	StaticMesh.Attribute.Update(TEXT("@Data.Mesh"));
 }
 
@@ -327,6 +328,14 @@ FString UPCGDynMeshExtrudeAlongPathSettings::GetAdditionalTitleInformation() con
 void UPCGDynMeshExtrudeAlongPathSettings::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPCGUtilsCustomVersion::GUID);
+	// The attribute names before they matched Get Path Data; a saved name, if any, replaces these as properties load.
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
+		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&
+		Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::PathSizeAttributeDefaults)
+	{
+		Width.Attribute.Update(TEXT("@Data.Width"));
+		Height.Attribute.Update(TEXT("@Data.Height"));
+	}
 	// Before the saved properties are read: older saves have no value for it. Only for real loads of saved data.
 	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
 		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&

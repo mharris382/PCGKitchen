@@ -62,7 +62,6 @@ void UPCGDynMeshFaceAngleSelectionFactoryData::AddToCrc(FArchiveCrc32& Ar, bool 
 UPCGDynMeshFaceAngleSelectionSettings::UPCGDynMeshFaceAngleSelectionSettings()
 	: Comparison(PCGUtilsDynMeshFaceAngles::MakeDefaultComparison())
 {
-	SelectionElementType = EPCGUtilsDynMeshSelectionElementType::Edge;
 }
 
 #if WITH_EDITOR
@@ -70,7 +69,7 @@ FText UPCGDynMeshFaceAngleSelectionSettings::GetUndecoratedNodeTitle() const
 { return LOCTEXT("Title", "Select | By Face Angle"); }
 
 FText UPCGDynMeshFaceAngleSelectionSettings::GetNodeTooltipText() const
-{ return LOCTEXT("Tooltip", "Selects edges by comparing the geometric normals of their two adjacent faces, using the same comparison and preview as Select By Normal. The default keeps unsigned face-normal differences of at least 45 degrees; Fold keeps only ridges (Convex) or only valleys (Concave). Excludes boundary edges and degenerate faces. Supports reusable Selector and materialized Selection modes, with automatic vertex/face conversion."); }
+{ return LOCTEXT("Tooltip", "Selects edges by comparing the geometric normals of their two adjacent faces, using the same comparison and preview as Select By Normal. The default keeps unsigned face-normal differences of at least 45 degrees; Fold keeps only ridges (Convex) or only valleys (Concave). Excludes boundary edges and degenerate faces. Vertex and face consumers get the converted result; Representation Bound binds it to a mesh."); }
 #endif
 
 UPCGUtilsDynMeshFactoryData* UPCGDynMeshFaceAngleSelectionSettings::CreateFactory(FPCGContext* Context, UPCGUtilsDynMeshFactoryData* InFactory) const
