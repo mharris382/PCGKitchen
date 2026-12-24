@@ -9,7 +9,9 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicSubmesh3.h"
+#include "Factories/PCGUtilsDynMeshVertexValueFactory.h"
 #include "GameFramework/Actor.h"
+#include "Geometry/PCGUtilsDynMeshSurfaceSampling.h"
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "GeometryScript/MeshRepairFunctions.h"
 #include "GeometryScript/MeshVoxelFunctions.h"
@@ -21,6 +23,7 @@
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "PCGContext.h"
 #include "PCGPin.h"
+#include "PCGUtilsCustomVersion.h"
 #include "Sampling/MeshSurfacePointSampling.h"
 #include "UDynamicMesh.h"
 #include "Utils/PCGLogErrors.h"
@@ -32,6 +35,10 @@ using namespace UE::Geometry;
 namespace
 {
 	const FName SampleInputPin = TEXT("Mesh");
+	const FName SamplePainterPin = TEXT("Painter");
+
+	/** Keeps the falloff's random numbers apart from the ones that place the samples. */
+	constexpr int32 SampleFalloffSeed = 0x5A11F0FF;
 
 	// One generated point's geometry + attributes, always in the source DynMesh's local space. World-space
 	// conversion (bConvertWorldToLocal) is applied afterwards as a single, separate pass in ExecuteInternal,
@@ -215,17 +222,18 @@ namespace
 
 	// Reuses UE::Geometry::FMeshSurfacePointSampling directly - the same core Poisson-disk algorithm the vanilla
 	// Mesh Sampler calls into - rather than reimplementing surface Poisson sampling.
-	void SamplePoisson(const FDynamicMesh3& Mesh, const UPCGDynMeshSampleSettings* Settings, int32 ContextSeed,
+	void SamplePoisson(const FDynamicMesh3& Mesh, const UPCGDynMeshSampleSettings* Settings, double SamplingRadius, int32 ContextSeed,
 		const TFunction<int32(int32)>& RemapTriangleId, TArray<FSampledPoint>& OutPoints)
 	{
 		FMeshSurfacePointSampling PointSampling;
-		PointSampling.SampleRadius = Settings->SamplingOptions.SamplingRadius;
+		// Single precision, as when the radius was a float setting, so a value from an attribute samples the same as before.
+		PointSampling.SampleRadius = static_cast<float>(SamplingRadius);
 		// GeometryCore treats zero as unlimited after narrowing this value to int32. Passing uint32::Max here
 		// narrows to -1 and causes the sampling loops to reject every candidate.
-		PointSampling.MaxSamples = Settings->SamplingOptions.MaxNumSamples;
-		PointSampling.RandomSeed = PCGHelpers::ComputeSeed(ContextSeed, Settings->SamplingOptions.RandomSeed);
-		PointSampling.SubSampleDensity = Settings->SamplingOptions.SubSampleDensity;
-		PointSampling.SamplingMethodVersion = Settings->SamplingOptions.SamplingMethodVersion;
+		PointSampling.MaxSamples = Settings->MaxNumSamples;
+		PointSampling.RandomSeed = PCGHelpers::ComputeSeed(ContextSeed, Settings->RandomSeed);
+		PointSampling.SubSampleDensity = Settings->SubSampleDensity;
+		PointSampling.SamplingMethodVersion = Settings->SamplingMethodVersion;
 
 		if (Settings->NonUniformSamplingOptions.MaxSamplingRadius > PointSampling.SampleRadius)
 		{
@@ -263,6 +271,340 @@ namespace
 		}
 	}
 
+	/** Transient graph data around a changed copy of a mesh, with the source's @Data, for a Painter to be evaluated on. */
+	UPCGDynamicMeshData* MakePainterMeshData(FPCGContext* Context, const UPCGDynamicMeshData* Source, FDynamicMesh3&& Mesh)
+	{
+		UPCGDynamicMeshData* Data = PCGUtilsAsyncObjects::NewObject<UPCGDynamicMeshData>(Context);
+		Data->Initialize(MoveTemp(Mesh));
+		PCGUtilsDataDomain::InheritDataAttributes(Source, Data);
+		return Data;
+	}
+
+	/**
+	 * The Painter's value at each corner of every triangle of WorkingMesh, clamped to 0..1 and indexed by working triangle ID.
+	 * The one-value-per-triangle modes give three equal corners. The Painter runs on the whole source mesh, so one that reads
+	 * islands or neighbours sees what lies outside the selection, unless the mesh was voxelized: then it runs on the new mesh.
+	 * False (OutError set) when the Painter cannot run.
+	 */
+	bool EvaluateRadiusPainter(FPCGContext* Context, const UPCGDynMeshSampleSettings* Settings,
+		const UPCGUtilsDynMeshVertexValueFactoryData& Painter, const UPCGDynamicMeshData* SourceData, const FDynamicMesh3& SourceMesh,
+		const FDynamicMesh3& WorkingMesh, const TFunction<int32(int32)>& RemapTriangleId, const FTransform& ToWorld,
+		int32 InputIndex, int32 InputCount, TArray<FVector3f>& OutCornerAlphas, int32& OutMissing, int32& OutEvaluated, FText& OutError)
+	{
+		const bool bVoxelized = Settings->bVoxelize;
+		const bool bCenter = Settings->PainterEvaluation == EPCGUtilsDynMeshSamplePainterEvaluation::Center;
+		const FDynamicMesh3& BaseMesh = bVoxelized ? WorkingMesh : SourceMesh;
+
+		// The vertices to ask about, per working triangle. RemapTriangleId is the identity for a voxelized mesh.
+		TArray<FIndex3i> CornerVertices;
+		CornerVertices.Init(FIndex3i::Invalid(), WorkingMesh.MaxTriangleID());
+
+		const UPCGDynamicMeshData* PainterData = SourceData;
+		if (bCenter)
+		{
+			// Painters answer for vertices, so each sampled triangle gets one at its centre, on a copy. Vertex attributes
+			// are interpolated by the poke, and the original vertices and triangles keep their IDs.
+			FDynamicMesh3 Poked(BaseMesh);
+			for (const int32 TriangleID : WorkingMesh.TriangleIndicesItr())
+			{
+				FDynamicMesh3::FPokeTriangleInfo PokeInfo;
+				if (Poked.PokeTriangle(RemapTriangleId(TriangleID), PokeInfo) == EMeshResult::Ok)
+				{
+					CornerVertices[TriangleID] = FIndex3i(PokeInfo.NewVertex, PokeInfo.NewVertex, PokeInfo.NewVertex);
+				}
+				else
+				{
+					CornerVertices[TriangleID] = BaseMesh.GetTriangle(RemapTriangleId(TriangleID));
+				}
+			}
+			PainterData = MakePainterMeshData(Context, SourceData, MoveTemp(Poked));
+		}
+		else
+		{
+			for (const int32 TriangleID : WorkingMesh.TriangleIndicesItr())
+			{
+				CornerVertices[TriangleID] = BaseMesh.GetTriangle(RemapTriangleId(TriangleID));
+			}
+			if (bVoxelized)
+			{
+				PainterData = MakePainterMeshData(Context, SourceData, FDynamicMesh3(BaseMesh));
+			}
+		}
+		const FDynamicMesh3& PainterMesh = PainterData->GetDynamicMesh()->GetMeshRef();
+
+		TBitArray<> Used(false, PainterMesh.MaxVertexID());
+		TArray<int32> VertexIDs;
+		for (const int32 TriangleID : WorkingMesh.TriangleIndicesItr())
+		{
+			for (int32 Corner = 0; Corner < 3; ++Corner)
+			{
+				const int32 VertexID = CornerVertices[TriangleID][Corner];
+				if (!Used[VertexID])
+				{
+					Used[VertexID] = true;
+					VertexIDs.Add(VertexID);
+				}
+			}
+		}
+
+		const TSharedPtr<IPCGUtilsDynMeshVertexValueEvaluator> Evaluator = Painter.CreateVertexValueEvaluator(Context);
+		if (!Evaluator)
+		{
+			OutError = FText::Format(LOCTEXT("PainterNoEvaluator", "Painter (input {0}): the connected {1} cannot give per-vertex values."),
+				FText::AsNumber(InputIndex), FText::FromString(Painter.GetClass()->GetName()));
+			return false;
+		}
+		FPCGUtilsDynMeshVertexValueContext ValueContext;
+		ValueContext.Context = Context;
+		ValueContext.MeshData = PainterData;
+		ValueContext.Mesh = &PainterMesh;
+		ValueContext.LocalToWorld = ToWorld;
+		ValueContext.DataSetIndex = InputIndex;
+		ValueContext.DataSetCount = InputCount;
+		if (!Evaluator->Prepare(ValueContext))
+		{
+			OutError = FText::Format(LOCTEXT("PainterPrepareFailed", "Painter (input {0}): the Painter could not run on this mesh (see the Painter's own error)."),
+				FText::AsNumber(InputIndex));
+			return false;
+		}
+
+		TArray<float> Values;
+		TArray<bool> HasValue;
+		Values.SetNumZeroed(VertexIDs.Num());
+		HasValue.SetNumZeroed(VertexIDs.Num());
+		Evaluator->Evaluate(VertexIDs, static_cast<EPCGUtilsDynMeshVertexValueChannel>(Settings->PainterChannel), Values, HasValue);
+
+		TArray<float> VertexAlphas;
+		VertexAlphas.Init(0.0f, PainterMesh.MaxVertexID());
+		OutMissing = 0;
+		OutEvaluated = VertexIDs.Num();
+		for (int32 Index = 0; Index < VertexIDs.Num(); ++Index)
+		{
+			if (HasValue[Index] && FMath::IsFinite(Values[Index]))
+			{
+				VertexAlphas[VertexIDs[Index]] = FMath::Clamp(Values[Index], 0.0f, 1.0f);
+			}
+			else
+			{
+				++OutMissing;
+			}
+		}
+
+		OutCornerAlphas.Init(FVector3f::ZeroVector, WorkingMesh.MaxTriangleID());
+		for (const int32 TriangleID : WorkingMesh.TriangleIndicesItr())
+		{
+			const FIndex3i& Corners = CornerVertices[TriangleID];
+			FVector3f Alphas(VertexAlphas[Corners.A], VertexAlphas[Corners.B], VertexAlphas[Corners.C]);
+			if (Settings->PainterEvaluation == EPCGUtilsDynMeshSamplePainterEvaluation::Corners)
+			{
+				Alphas = FVector3f((Alphas.X + Alphas.Y + Alphas.Z) / 3.0f);
+			}
+			OutCornerAlphas[TriangleID] = Alphas;
+		}
+		return true;
+	}
+
+	// Poisson sampling with a radius per position (Radius Mode: Painter Range). The engine sampler can weight its radius by
+	// vertex values too, but not by one value per triangle, and it tests every candidate against every accepted sample.
+	void SamplePoissonPainterRange(const FDynamicMesh3& Mesh, const UPCGDynMeshSampleSettings* Settings, double RadiusMin, double RadiusMax,
+		TConstArrayView<FVector3f> CornerAlphas, int32 ContextSeed, const TFunction<int32(int32)>& RemapTriangleId, TArray<FSampledPoint>& OutPoints)
+	{
+		PCGUtilsDynMeshSurfaceSampling::FVariableRadiusOptions Options;
+		Options.RadiusMin = RadiusMin;
+		Options.RadiusMax = RadiusMax;
+		Options.SubSampleDensity = Settings->SubSampleDensity;
+		Options.MaxSamples = Settings->MaxNumSamples;
+		Options.RandomSeed = PCGHelpers::ComputeSeed(ContextSeed, Settings->RandomSeed);
+		TArray<PCGUtilsDynMeshSurfaceSampling::FVariableRadiusSample> Samples;
+		PCGUtilsDynMeshSurfaceSampling::SampleVariableRadius(Mesh, CornerAlphas, Options, Samples);
+
+		const FLinearColor DefaultColor = Settings->bHasDefaultColorOverride ? Settings->DefaultColorOverride : FLinearColor::White;
+		OutPoints.Reserve(OutPoints.Num() + Samples.Num());
+		for (const PCGUtilsDynMeshSurfaceSampling::FVariableRadiusSample& Sample : Samples)
+		{
+			const FFrame3d Frame(Sample.Position, Mesh.GetTriNormal(Sample.TriangleID));
+			FSampledPoint& Point = OutPoints.Emplace_GetRef();
+			Point.Position = Frame.Origin;
+			Point.Normal = Frame.Z();
+			Point.TangentX = Frame.X();
+			Point.Color = InterpolateTriangleColor(Mesh, Sample.TriangleID, Sample.Barycentric, DefaultColor);
+			Point.SourceTriangleId = RemapTriangleId(Sample.TriangleID);
+			if (Settings->bExtractUVAsAttribute)
+			{
+				Point.UV = InterpolateTriangleUV(Mesh, Settings->UVChannel, Sample.TriangleID, Sample.Barycentric);
+			}
+			if (Settings->bOutputMaterialInfo)
+			{
+				Point.MaterialId = GetTriangleMaterialId(Mesh, Sample.TriangleID);
+			}
+		}
+	}
+
+	/**
+	 * Settings that are the same for every input, each checked on its own. False after logging.
+	 * OutPainter and OutShape are set only when the node uses them.
+	 */
+	bool ValidateSampleSettings(FPCGContext* Context, const UPCGDynMeshSampleSettings* Settings,
+		const UPCGUtilsDynMeshVertexValueFactoryData*& OutPainter, FPCGUtilsCurveControlsResolved& OutShape)
+	{
+		if (Settings->UsesPainterRadius())
+		{
+			const TArray<FPCGTaggedData> Painters = Context->InputData.GetInputsByPin(SamplePainterPin);
+			if (Painters.IsEmpty())
+			{
+				PCGLog::LogErrorOnGraph(LOCTEXT("NoPainter",
+					"Painter: Radius Mode is Painter Range but the Painter pin has no input. Connect a Painter, or set Radius Mode to Single."), Context);
+				return false;
+			}
+			if (Painters.Num() > 1)
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("TooManyPainters",
+					"Painter: the Painter pin has {0} inputs; it takes exactly one (combine several with Painter | Blend)."),
+					FText::AsNumber(Painters.Num())), Context);
+				return false;
+			}
+			OutPainter = Cast<UPCGUtilsDynMeshVertexValueFactoryData>(Painters[0].Data);
+			if (!OutPainter)
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NotAPainter", "Painter: the Painter pin received {0}, which is not a Painter."),
+					FText::FromString(Painters[0].Data ? Painters[0].Data->GetClass()->GetName() : TEXT("null data"))), Context);
+				return false;
+			}
+		}
+
+		if (Settings->FalloffMode == EPCGUtilsDynMeshSampleFalloffMode::Constant && !(Settings->FalloffDensity >= 0.0 && Settings->FalloffDensity <= 1.0))
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("BadFalloffDensity", "Falloff Density is {0}; it must be from 0 to 1."),
+				FText::AsNumber(Settings->FalloffDensity)), Context);
+			return false;
+		}
+		if (Settings->FalloffMode == EPCGUtilsDynMeshSampleFalloffMode::Distance)
+		{
+			FText Error;
+			if (!PCGUtilsCurveControls::ResolveForExecution(Context, Settings->FalloffShape,
+				GET_MEMBER_NAME_CHECKED(UPCGDynMeshSampleSettings, FalloffShape), OutShape, Error, LOCTEXT("FalloffShapeLabel", "Falloff Shape")))
+			{
+				PCGLog::LogErrorOnGraph(Error, Context);
+				return false;
+			}
+		}
+		if (Settings->FalloffMode != EPCGUtilsDynMeshSampleFalloffMode::None && Settings->bVaryFalloffByAngle)
+		{
+			if (!(Settings->FalloffUpScale >= 0.0) || !FMath::IsFinite(Settings->FalloffUpScale))
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("BadFalloffUpScale", "Falloff Up Scale is {0}; it must be a finite number, 0 or more."),
+					FText::AsNumber(Settings->FalloffUpScale)), Context);
+				return false;
+			}
+			if (!(Settings->FalloffDownScale >= 0.0) || !FMath::IsFinite(Settings->FalloffDownScale))
+			{
+				PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("BadFalloffDownScale", "Falloff Down Scale is {0}; it must be a finite number, 0 or more."),
+					FText::AsNumber(Settings->FalloffDownScale)), Context);
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** The sizes that can differ per input (constant or @Data). */
+	struct FSampleSizes
+	{
+		double SamplingRadius = 0.0;
+		double RadiusMin = 0.0;
+		double RadiusMax = 0.0;
+		double FalloffDistance = 0.0;
+	};
+
+	/** Reads one size and checks that it is finite and in range (above 0, or 0 and more with bAllowZero). */
+	bool ReadSampleSize(const FPCGUtilsInputShorthandDoubleAbs& Setting, const UPCGData* Data, const FText& Label, int32 InputIndex,
+		bool bAllowZero, double& OutValue, FText& OutError)
+	{
+		if (!Setting.TryReadDataValue(Data, OutValue, OutError, Label, InputIndex))
+		{
+			return false;
+		}
+		if (!FMath::IsFinite(OutValue))
+		{
+			OutError = PCGUtilsInputShorthands::FormatError(Label, InputIndex, LOCTEXT("SizeNotFinite", "the value is not a finite number."));
+			return false;
+		}
+		if (OutValue < 0.0 || (!bAllowZero && OutValue == 0.0))
+		{
+			OutError = PCGUtilsInputShorthands::FormatError(Label, InputIndex, FText::Format(
+				bAllowZero ? LOCTEXT("SizeNegative", "the value is {0}; it must be 0 or more.") : LOCTEXT("SizeNotPositive", "the value is {0}; it must be above 0."),
+				FText::AsNumber(OutValue)));
+			return false;
+		}
+		return true;
+	}
+
+	/** Reads only the sizes the current modes use. */
+	bool ReadSampleSizes(const UPCGDynMeshSampleSettings* Settings, const UPCGData* Data, int32 InputIndex, FSampleSizes& OutSizes, FText& OutError)
+	{
+		if (Settings->UsesPainterRadius())
+		{
+			const FText MaxLabel = LOCTEXT("RadiusMaxLabel", "Radius Max");
+			if (!ReadSampleSize(Settings->RadiusMin, Data, LOCTEXT("RadiusMinLabel", "Radius Min"), InputIndex, false, OutSizes.RadiusMin, OutError) ||
+				!ReadSampleSize(Settings->RadiusMax, Data, MaxLabel, InputIndex, false, OutSizes.RadiusMax, OutError))
+			{
+				return false;
+			}
+			if (OutSizes.RadiusMax < OutSizes.RadiusMin)
+			{
+				OutError = PCGUtilsInputShorthands::FormatError(MaxLabel, InputIndex, FText::Format(
+					LOCTEXT("RadiusMaxBelowMin", "the value is {0}; it must be at least Radius Min, which is {1}."),
+					FText::AsNumber(OutSizes.RadiusMax), FText::AsNumber(OutSizes.RadiusMin)));
+				return false;
+			}
+		}
+		else if (Settings->SamplingMethod == EPCGMeshSamplingMethod::PoissonSampling &&
+			!ReadSampleSize(Settings->SamplingRadius, Data, LOCTEXT("SamplingRadiusLabel", "Sampling Radius"), InputIndex, false, OutSizes.SamplingRadius, OutError))
+		{
+			return false;
+		}
+		return Settings->FalloffMode == EPCGUtilsDynMeshSampleFalloffMode::None ||
+			ReadSampleSize(Settings->FalloffDistance, Data, LOCTEXT("FalloffDistanceLabel", "Falloff Distance"), InputIndex, true, OutSizes.FalloffDistance, OutError);
+	}
+
+	/** Removes samples at random by the falloff's density. One random number per sample, in order, so a seed repeats. */
+	void ApplySelectionFalloff(const UPCGDynMeshSampleSettings* Settings, const FPCGUtilsCurveControlsResolved& Shape, double FalloffDistance,
+		const FDynamicMesh3& SourceMesh, TConstArrayView<int32> SelectedTriangles, const FTransform& ToWorld, int32 ContextSeed, TArray<FSampledPoint>& Points)
+	{
+		PCGUtilsDynMeshSurfaceSampling::FSelectionFalloffOptions Options;
+		Options.Distance = FalloffDistance;
+		if (Settings->FalloffMode == EPCGUtilsDynMeshSampleFalloffMode::Constant)
+		{
+			Options.ConstantDensity = Settings->FalloffDensity;
+		}
+		Options.Shape = Shape;
+		Options.bVaryByAngle = Settings->bVaryFalloffByAngle;
+		Options.UpScale = Settings->FalloffUpScale;
+		Options.DownScale = Settings->FalloffDownScale;
+		Options.bIncludeOpenEdges = Settings->bFalloffFromOpenEdges;
+
+		PCGUtilsDynMeshSurfaceSampling::FSelectionFalloff Falloff;
+		Falloff.Build(SourceMesh, SelectedTriangles, ToWorld, Options);
+		if (!Falloff.IsActive())
+		{
+			return;
+		}
+		FRandomStream Stream(PCGHelpers::ComputeSeed(ContextSeed, SampleFalloffSeed));
+		int32 Kept = 0;
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			// GetFraction is below 1, so density 1 always keeps and 0 never does.
+			if (Stream.GetFraction() < Falloff.GetDensity(Points[Index].Position))
+			{
+				if (Kept != Index)
+				{
+					Points[Kept] = MoveTemp(Points[Index]);
+				}
+				++Kept;
+			}
+		}
+		Points.SetNum(Kept);
+	}
+
 	// Applies bVoxelize as a mutating preparation pass. Requires a real UDynamicMesh (GeometryScript's voxel
 	// functions are not FDynamicMesh3-const-friendly), so a temporary copy is unavoidable here - unlike the
 	// zero-copy full-mesh path in ExecuteInternal, this is the "required by the underlying API" case called out
@@ -297,9 +639,47 @@ void UPCGDynMeshSampleSettings::PostLoad()
 {
 	Super::PostLoad();
 	MigrateLegacySpaceSwitch(bTransformToWorldSpace, /*bOldDefault=*/true);
+	if (!HasAnyFlags(RF_ClassDefaultObject) &&
+		GetLinkerCustomVersion(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::SampleRadiusShorthands)
+	{
+		MigrateLegacySamplingOptions();
+	}
+}
+
+void UPCGDynMeshSampleSettings::MigrateLegacySamplingOptions()
+{
+	SamplingRadius.Input = EPCGUtilsInputValueType::Constant;
+	SamplingRadius.Constant = SamplingOptions_DEPRECATED.SamplingRadius;
+	MaxNumSamples = SamplingOptions_DEPRECATED.MaxNumSamples;
+	RandomSeed = SamplingOptions_DEPRECATED.RandomSeed;
+	SubSampleDensity = SamplingOptions_DEPRECATED.SubSampleDensity;
+	SamplingMethodVersion = SamplingOptions_DEPRECATED.SamplingMethodVersion;
 }
 
 #if WITH_EDITOR
+EPCGChangeType UPCGDynMeshSampleSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
+	const FName Member = PropertyChangedEvent.GetMemberPropertyName();
+	if (Member == GET_MEMBER_NAME_CHECKED(UPCGDynMeshSampleSettings, SamplingMethod) ||
+		Member == GET_MEMBER_NAME_CHECKED(UPCGDynMeshSampleSettings, RadiusMode))
+	{
+		ChangeType |= EPCGChangeType::Structural;
+	}
+	return ChangeType;
+}
+
+void UPCGDynMeshSampleSettings::GetStaticTrackedKeys(FPCGSelectionKeyToSettingsMap& OutKeysToSettings,
+	TArray<TObjectPtr<const UPCGGraph>>& OutVisitedGraphs) const
+{
+	Super::GetStaticTrackedKeys(OutKeysToSettings, OutVisitedGraphs);
+	if (FalloffMode == EPCGUtilsDynMeshSampleFalloffMode::Distance)
+	{
+		PCGUtilsCurveControls::AddStaticTrackedKeys(this, FalloffShape,
+			GET_MEMBER_NAME_CHECKED(UPCGDynMeshSampleSettings, FalloffShape), OutKeysToSettings);
+	}
+}
+
 FText UPCGDynMeshSampleSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "DynMesh | Sample");
@@ -309,7 +689,8 @@ FText UPCGDynMeshSampleSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
 		"Samples PCG Points from a Dynamic Mesh, or from only the geometry referenced by a Dynamic Mesh Selection. "
-		"Equivalent to the vanilla Mesh Sampler node's sampling stage, operating directly on PCGUtilsDynMesh data.");
+		"Equivalent to the vanilla Mesh Sampler node's sampling stage, operating directly on PCGUtilsDynMesh data. "
+		"Poisson Sampling can take its radius from a Painter, and Falloff fades the samples out toward the edge of the selection.");
 }
 #endif
 
@@ -319,6 +700,16 @@ TArray<FPCGPinProperties> UPCGDynMeshSampleSettings::InputPinProperties() const
 	Pins[0] = FPCGUtilsMeshTargetFunctions::MakeMeshInputPinProperties(SampleInputPin, true, true);
 	ApplyBoundSelectorInputPin(Pins, SampleInputPin);
 	Pins[0].SetRequiredPin();
+	if (UsesPainterRadius())
+	{
+		// A required dependency: after the mesh, before the optional Selector.
+		FPCGPinProperties PainterPin(SamplePainterPin, FPCGDataTypeIdentifier(FPCGUtilsDynMeshVertexValueFactoryDataTypeInfo::AsId()),
+			/*bAllowMultipleConnections*/ false, /*bAllowMultipleData*/ false,
+			LOCTEXT("PainterPinTooltip", "One Painter that sets the sampling radius: 0 is Radius Min, 1 is Radius Max, and values outside 0 to 1 are clamped. "
+				"Every mesh uses this Painter, and nothing is written to the mesh."));
+		PainterPin.SetRequiredPin();
+		Pins.Insert(MoveTemp(PainterPin), 1);
+	}
 	return Pins;
 }
 
@@ -354,15 +745,31 @@ bool FPCGDynMeshSampleElement::ExecuteInternal(FPCGContext* Context) const
 		TUniquePtr<FDynamicSubmesh3> Submesh;
 		FDynamicMesh3 VoxelizedMesh;
 		TArray<FSampledPoint> SampledPoints;
+		/** Mesh space to world, for the output points and for what Painters and the falloff's up direction see. */
+		FTransform ToWorld = FTransform::Identity;
+		int32 InputIndex = 0;
+		FSampleSizes Sizes;
+		int32 PainterMissing = 0;
+		int32 PainterEvaluated = 0;
+		/** Set when sampling failed: logged in stage 3, and the input gives no output. */
+		FText Error;
 	};
 	TArray<FSampleWork> Works;
+
+	const UPCGUtilsDynMeshVertexValueFactoryData* RadiusPainter = nullptr;
+	FPCGUtilsCurveControlsResolved FalloffShape;
+	if (!ValidateSampleSettings(Context, Settings, RadiusPainter, FalloffShape))
+	{
+		return true;
+	}
 
 	const TArray<FPCGUtilsDynMeshReadInput> ReadInputs = FPCGUtilsDynMeshProcessFunctions::GatherReadInputs(
 		Context, Settings, SampleInputPin, LOCTEXT("NodeTitleForErrors", "Sample DynMesh"));
 
 	// Stage 1, serial: resolve each input (PCG data, Selector evaluation).
-	for (const FPCGUtilsDynMeshReadInput& ReadInput : ReadInputs)
+	for (int32 InputIndex = 0; InputIndex < ReadInputs.Num(); ++InputIndex)
 	{
+		const FPCGUtilsDynMeshReadInput& ReadInput = ReadInputs[InputIndex];
 		const FPCGTaggedData& Input = ReadInput.Tagged;
 		// Resolve the source DynMesh and, for a Selection input, the triangle set to restrict sampling to -
 		// reusing the same Selection/DynMesh resolution used throughout PCGUtilsDynMesh (see
@@ -384,7 +791,18 @@ bool FPCGDynMeshSampleElement::ExecuteInternal(FPCGContext* Context) const
 			continue;
 		}
 
+		FSampleSizes Sizes;
+		FText SizeError;
+		if (!ReadSampleSizes(Settings, SourceData, InputIndex, Sizes, SizeError))
+		{
+			PCGLog::LogErrorOnGraph(SizeError, Context);
+			continue;
+		}
+
 		FSampleWork& NewWork = Works.Emplace_GetRef();
+		NewWork.InputIndex = InputIndex;
+		NewWork.Sizes = Sizes;
+		NewWork.ToWorld = PCGUtilsDynMeshSpaceHelpers::ResolveMeshActorTransform(Context, SourceData, Settings->bConvertWorldToLocal);
 		NewWork.Input = Input;
 		NewWork.SourceData = SourceData;
 		NewWork.SourceMesh = SourceMesh;
@@ -401,7 +819,7 @@ bool FPCGDynMeshSampleElement::ExecuteInternal(FPCGContext* Context) const
 	// input's result. Objects are allocated through PCGUtilsAsyncObjects, as the parallel helper requires.
 	const int32 ContextSeed = Context->GetSeed();
 	PCGUtilsParallelInputs::ForEach(Context, Works.Num(), (Settings->AllowsParallelInputs() && PCGUtilsParallelInputs::IsEnabledGlobally()),
-		[&Works, Settings, Context, ContextSeed](int32 WorkIndex)
+		[&Works, Settings, Context, ContextSeed, RadiusPainter, &FalloffShape, InputCount = ReadInputs.Num()](int32 WorkIndex)
 	{
 		FSampleWork& Work = Works[WorkIndex];
 		// An explicit empty selection means no work: the input still gets an (empty) output below.
@@ -441,25 +859,56 @@ bool FPCGDynMeshSampleElement::ExecuteInternal(FPCGContext* Context) const
 			SampleOnePointPerTriangle(*WorkingMesh, Settings, RemapTriangleId, Work.SampledPoints);
 			break;
 		case EPCGMeshSamplingMethod::PoissonSampling:
-			SamplePoisson(*WorkingMesh, Settings, ContextSeed, RemapTriangleId, Work.SampledPoints);
+			if (RadiusPainter)
+			{
+				TArray<FVector3f> CornerAlphas;
+				if (!EvaluateRadiusPainter(Context, Settings, *RadiusPainter, Work.SourceData, *Work.SourceMesh, *WorkingMesh, RemapTriangleId,
+					Work.ToWorld, Work.InputIndex, InputCount, CornerAlphas, Work.PainterMissing, Work.PainterEvaluated, Work.Error))
+				{
+					return;
+				}
+				SamplePoissonPainterRange(*WorkingMesh, Settings, Work.Sizes.RadiusMin, Work.Sizes.RadiusMax, CornerAlphas, ContextSeed,
+					RemapTriangleId, Work.SampledPoints);
+			}
+			else
+			{
+				SamplePoisson(*WorkingMesh, Settings, Work.Sizes.SamplingRadius, ContextSeed, RemapTriangleId, Work.SampledPoints);
+			}
 			break;
 		default:
 			checkNoEntry();
 			break;
+		}
+
+		if (Work.bHasSelection && Settings->FalloffMode != EPCGUtilsDynMeshSampleFalloffMode::None)
+		{
+			ApplySelectionFalloff(Settings, FalloffShape, Work.Sizes.FalloffDistance, *Work.SourceMesh, Work.SelectedTriangles, Work.ToWorld,
+				ContextSeed, Work.SampledPoints);
 		}
 	});
 
 	// Stage 3, serial: one output per input, in input order.
 	for (FSampleWork& Work : Works)
 	{
+		if (!Work.Error.IsEmpty())
+		{
+			PCGLog::LogErrorOnGraph(Work.Error, Context);
+			continue;
+		}
+		if (Work.PainterMissing > 0)
+		{
+			PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("PainterMissingValues",
+				"Painter (input {0}): it has no value at {1} of the {2} positions asked for; they use Radius Min."),
+				FText::AsNumber(Work.InputIndex), FText::AsNumber(Work.PainterMissing), FText::AsNumber(Work.PainterEvaluated)), Context);
+		}
+
 		const FPCGTaggedData& Input = Work.Input;
 		const UPCGDynamicMeshData* SourceData = Work.SourceData;
 		const TArray<FSampledPoint>& SampledPoints = Work.SampledPoints;
 
 		// World-space conversion is a deliberate final pass over already-sampled local-space points, kept
 		// separate from the sampling stage above per bConvertWorldToLocal's contract.
-		const FTransform ToWorld = PCGUtilsDynMeshSpaceHelpers::ResolveMeshActorTransform(
-			Context, SourceData, Settings->bConvertWorldToLocal);
+		const FTransform& ToWorld = Work.ToWorld;
 
 		UPCGPointArrayData* OutputData = PCGUtilsAsyncObjects::NewObject<UPCGPointArrayData>(Context);
 		OutputData->SetNumPoints(SampledPoints.Num(), false);

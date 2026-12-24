@@ -8,6 +8,7 @@
 #include "DynamicMesh/MeshNormals.h"
 #include "GeometryScript/GeometryScriptSelectionTypes.h"
 #include "Elements/PCGUtilsDynMeshProcessBase.h"
+#include "Factories/PCGUtilsDynMeshSelectorOutputs.h"
 #include "Operations/MeshRegionOperator.h"
 #include "PCGContext.h"
 #include "PCGUtilsDynMesh.h"
@@ -707,7 +708,7 @@ bool FPCGUtilsMeshTargetFunctions::RestoreRegion(FPCGUtilsMeshTargetHandle& Hand
 }
 
 void FPCGUtilsMeshTargetFunctions::RestoreVertexPositions(
-	FPCGUtilsMeshTargetHandle& Handle, const FPCGUtilsSelectionBlendOptions& Options)
+	FPCGUtilsMeshTargetHandle& Handle, const FPCGUtilsSelectionBlendOptions& Options, FName InfluenceLayerName)
 {
 	using namespace UE::Geometry;
 
@@ -715,6 +716,15 @@ void FPCGUtilsMeshTargetFunctions::RestoreVertexPositions(
 	{
 		return;
 	}
+
+	auto StampInfluence = [&Handle, InfluenceLayerName](TFunctionRef<float(int32)> WeightOf)
+	{
+		if (InfluenceLayerName.IsNone()) { return; }
+		Handle.BaseMesh->EditMesh([InfluenceLayerName, WeightOf](FDynamicMesh3& M)
+		{
+			PCGUtilsDynMeshLayerRules::StampWeightLayer(M, InfluenceLayerName, WeightOf);
+		}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, /*bDeferChangeEvents=*/false);
+	};
 
 	if (!ensureMsgf(Handle.Preparation == EPCGUtilsMeshTargetPreparation::FullMeshCopy,
 		TEXT("RestoreVertexPositions called on a handle created with a different preparation")))
@@ -727,6 +737,8 @@ void FPCGUtilsMeshTargetFunctions::RestoreVertexPositions(
 		// FullMesh source (TargetMesh already *is* BaseMesh), or an empty-selection no-op (nothing to copy):
 		// BaseMesh already holds the correct result.
 		Handle.TargetMesh = Handle.BaseMesh;
+		const float Uniform = Handle.SourceType == EPCGUtilsMeshTargetSourceType::FullMesh ? 1.0f : 0.0f;
+		StampInfluence([Uniform](int32) { return Uniform; });
 		return;
 	}
 
@@ -763,6 +775,8 @@ void FPCGUtilsMeshTargetFunctions::RestoreVertexPositions(
 			}
 		}
 	});
+	// Vertices outside the selection have no entry: FindRef gives them 0.
+	StampInfluence([&Influence](int32 VertexID) { return static_cast<float>(Influence.FindRef(VertexID)); });
 
 	Handle.TargetMesh = Handle.BaseMesh;
 }

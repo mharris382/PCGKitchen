@@ -26,6 +26,7 @@
 #include "PCGPin.h"
 #include "PCGUtilsFracture.h"
 #include "PlanarCut.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "Spatial/FastWinding.h"
 #include "StaticMeshLODResourcesToDynamicMesh.h"
@@ -305,6 +306,7 @@ bool UPCGMeshFractureFactoryData::Fracture(
 
 	const int32 BonesBefore = InOutCollection.NumElements(FGeometryCollection::TransformGroup);
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_MeshFracture_CutWithMesh);
 	const int32 ResultGeometryIndex = FFractureEngineFracturing::MeshCutter(
 		CutTransforms,
 		InOutCollection,
@@ -337,6 +339,7 @@ bool UPCGMeshFractureFactoryData::Fracture(
 	const int32 BonesAfter = InOutCollection.NumElements(FGeometryCollection::TransformGroup);
 	if (LabelsGrout())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_MeshFracture_ClassifyGrout);
 		TArray<int32> IsGrout;
 		FindBonesInsideMeshFractureCutter(InOutCollection, BonesBefore, *GroutMesh, CutTransforms, IsGrout);
 		for (int32 Index = 0; Index < IsGrout.Num(); ++Index)
@@ -414,6 +417,7 @@ bool PCGMeshFractureCutter::Finish(UE::Geometry::FDynamicMesh3& Cutter, bool bSe
 {
 	if (bSelfUnion)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_MeshFracture_SelfUnion);
 		UE::Geometry::FMeshSelfUnion Union(&Cutter);
 		// Compute() reports failure for many inputs it handled perfectly well - Geometry Script's own wrapper
 		// ignores it for that reason - so the result is judged by what is left instead.

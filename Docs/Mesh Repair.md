@@ -97,7 +97,7 @@ Result. **Unresolved** follows the cleaned mesh: triangles a step deleted leave 
 the compaction.
 
 Left with their own nodes: filling holes is `DynMesh | Fill Holes` (Fill All Mesh Holes' fill types and more), and
-welding vertices by distance is `DynMesh | Merge by Distance`. Weld Edges here is Geometry Script's edge weld, which
+welding vertices by distance is `DynMesh | Merge Verts`. Weld Edges here is Geometry Script's edge weld, which
 only joins matching open edges. Select Hidden Triangles From Outside is not exposed.
 
 ## Verification

@@ -431,6 +431,13 @@ public:
 	/** Loading static meshes, realizing Builders and resolving the target actor need the game thread. */
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
 
+	/**
+	 * The node's whole run, with the settings given and not read from the context: reads Context->InputData, writes
+	 * Context->OutputData. For code that makes the same mesh from paths it built itself (Builder | Path Sweep and
+	 * Builder | Path Fill), so there is one implementation of the mesh.
+	 */
+	static bool Run(FPCGContext* Context, const UPCGDynMeshExtrudeAlongPathSettings* Settings);
+
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 };

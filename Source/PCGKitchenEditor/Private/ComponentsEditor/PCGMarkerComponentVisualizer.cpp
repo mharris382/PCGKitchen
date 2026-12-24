@@ -42,6 +42,68 @@ namespace
 			: MarkerComp.bDrawUnselectedAsWireframe;
 	}
 
+	/** Lines that honour the color's alpha when asked: PDI DrawLine always draws opaque, DrawTranslucentLine does not. */
+	struct FMarkerLines
+	{
+		FPrimitiveDrawInterface* PDI = nullptr;
+		bool bTranslucent = false;
+
+		void Line(const FVector& Start, const FVector& End, const FLinearColor& Color, float Thickness) const
+		{
+			if (bTranslucent && Color.A < 1.0f)
+			{
+				PDI->DrawTranslucentLine(Start, End, Color, SDPG_Foreground, Thickness);
+			}
+			else
+			{
+				PDI->DrawLine(Start, End, Color, SDPG_Foreground, Thickness);
+			}
+		}
+
+		void Box(const FTransform& Transform, const FBox& LocalBox, const FLinearColor& Color, float Thickness) const
+		{
+			FVector Corners[8];
+			for (int32 Index = 0; Index < 8; ++Index)
+			{
+				const FVector Local(
+					(Index & 1) ? LocalBox.Max.X : LocalBox.Min.X,
+					(Index & 2) ? LocalBox.Max.Y : LocalBox.Min.Y,
+					(Index & 4) ? LocalBox.Max.Z : LocalBox.Min.Z);
+				Corners[Index] = Transform.TransformPosition(Local);
+			}
+			for (int32 Index = 0; Index < 8; ++Index)
+			{
+				for (const int32 Bit : {1, 2, 4})
+				{
+					if (!(Index & Bit))
+					{
+						Line(Corners[Index], Corners[Index | Bit], Color, Thickness);
+					}
+				}
+			}
+		}
+
+		/** Three great circles of the unit sphere under Transform, like DrawWireSphere. */
+		void Ellipsoid(const FTransform& Transform, const FLinearColor& Color, float Thickness, int32 Segments = 32) const
+		{
+			const FVector Axes[3][2] = {
+				{FVector::XAxisVector, FVector::YAxisVector},
+				{FVector::XAxisVector, FVector::ZAxisVector},
+				{FVector::YAxisVector, FVector::ZAxisVector}};
+			for (const auto& Plane : Axes)
+			{
+				FVector Previous = Transform.TransformPosition(Plane[0]);
+				for (int32 Step = 1; Step <= Segments; ++Step)
+				{
+					const double Angle = UE_TWO_PI * Step / Segments;
+					const FVector Next = Transform.TransformPosition(Plane[0] * FMath::Cos(Angle) + Plane[1] * FMath::Sin(Angle));
+					Line(Previous, Next, Color, Thickness);
+					Previous = Next;
+				}
+			}
+		}
+	};
+
 	FTransform MakeMarkerEllipsoidTransform(
 		const FTransform& ComponentTransform,
 		const FVector& LocalCenter,
@@ -121,21 +183,15 @@ void FPCGMarkerComponentVisualizer::DrawVisualization(
 		}
 	}
 
+	const FMarkerLines Lines{PDI, MarkerComp->bUseEditorColorOpacityForLines};
+	const float LineThickness = FMath::Max(0.0f, bSelected ? MarkerComp->EditorSelectedLineThickness : MarkerComp->EditorLineThickness);
 	if (MarkerComp->bDrawAsEllipsoid)
 	{
-		DrawWireSphere(
-			PDI,
-			MakeMarkerEllipsoidTransform(ComponentTransform, LocalBox.GetCenter(), LocalBox.GetExtent()),
-			LineColor,
-			1.0,
-			32,
-			SDPG_Foreground,
-			bSelected ? 2.0f : 1.0f);
+		Lines.Ellipsoid(MakeMarkerEllipsoidTransform(ComponentTransform, LocalBox.GetCenter(), LocalBox.GetExtent()), LineColor, LineThickness);
 	}
 	else
 	{
-		DrawWireBox(PDI, ComponentTransform.ToMatrixWithScale(), LocalBox, LineColor,
-			SDPG_Foreground, bSelected ? 2.0f : 1.0f);
+		Lines.Box(ComponentTransform, LocalBox, LineColor, LineThickness);
 	}
 
 	const float Steepness = FMath::Clamp(MarkerComp->PointData.Steepness, 0.0f, 1.0f);
@@ -144,23 +200,18 @@ void FPCGMarkerComponentVisualizer::DrawVisualization(
 		const FVector SoftCoreExtent = LocalBox.GetExtent() * Steepness;
 		FLinearColor SoftCoreColor = LineColor;
 		SoftCoreColor.A = FMath::Clamp(LineColor.A * 0.35f, 0.05f, 0.35f);
+		// The soft core is a faint, thinner copy of the outline, faint only when the outline uses color opacity.
+		const FMarkerLines& CoreLines = Lines;
+		const float CoreThickness = LineThickness * 0.75f;
 		if (MarkerComp->bDrawAsEllipsoid)
 		{
-			DrawWireSphere(
-				PDI,
-				MakeMarkerEllipsoidTransform(ComponentTransform, LocalBox.GetCenter(), SoftCoreExtent),
-				SoftCoreColor,
-				1.0,
-				32,
-				SDPG_Foreground,
-				0.75f);
+			CoreLines.Ellipsoid(MakeMarkerEllipsoidTransform(ComponentTransform, LocalBox.GetCenter(), SoftCoreExtent), SoftCoreColor, CoreThickness);
 		}
 		else
 		{
 			const FVector SoftCoreCenter = LocalBox.GetCenter();
 			const FBox SoftCoreBox(SoftCoreCenter - SoftCoreExtent, SoftCoreCenter + SoftCoreExtent);
-			DrawWireBox(PDI, ComponentTransform.ToMatrixWithScale(), SoftCoreBox,
-				SoftCoreColor, SDPG_Foreground, 0.75f);
+			CoreLines.Box(ComponentTransform, SoftCoreBox, SoftCoreColor, CoreThickness);
 		}
 	}
 

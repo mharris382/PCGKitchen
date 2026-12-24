@@ -205,6 +205,47 @@ The Painter providers:
   cell. A point that would cover more than 4096 cells is tested by every vertex instead. `Prepare()` evaluates every
   vertex in a `ParallelFor`, so `Evaluate` is a lookup; a sample that is not a vertex is evaluated on the spot.
   Tests: `PCGUtils.DynMesh.Painter.Distance.*`, including a grid against brute-force comparison.
+- **Curvature Painter** (`Painter | Curvature`, 2026-12-23): how far the surface bends around each vertex. **Output** is
+  Convex (exposed edges are 1: edge wear), Concave (cavities are 1: dirt), Signed (0 fully concave, 0.5 flat, 1 fully
+  convex) or Absolute.
+  - The measure is the angle the surface turns through within **Radius** (cm in World `Space`, default 5; a shorthand,
+    default attribute `CurvatureRadius`), found by adding up edge length x face angle inside the Radius. A 90 degree edge
+    measures 90 at any subdivision, and a round bevel narrower than Radius measures close to the edge it replaces. On a
+    round surface, Radius must be larger than its triangles for density not to matter. Radius is also the width of the
+    mask beside an edge and its smoothing, so there is no iteration count (iterations would depend on density).
+  - **Min Angle** (0) to **Max Angle** (90) maps to 0..1. Where three box edges meet, the bend is 135 degrees.
+    Convex and concave bends inside one Radius cancel, as they do in mean curvature, so fine noise reads as flat; lower
+    Radius to tell a close pair of folds apart.
+  - Normals are ignored: a hard edge and a smooth-shaded one with the same shape paint the same. The measure follows the
+    surface outward from the vertex, so the far side of a thin wall is never included.
+  - An open border has no curvature of its own and a crease keeps its strength up to it (within 4%). **Open Edges Are Convex** counts
+    a border as a 180 degree edge. A seam whose two sides are separate vertices is a border too: weld it first
+    (DynMesh | Merge Verts). A zero-area triangle has no normal, so a fold across one is missed.
+  - Values sit on vertices. A box with no vertices inside its faces paints 1 everywhere; subdivide it first.
+
+  Tests: `PCGUtils.DynMesh.Painter.Curvature.*`.
+- **Ambient Occlusion Painter** (`Painter | Ambient Occlusion`, 2026-12-23): the share of cosine weighted rays over the
+  half sphere around each vertex's normal that travel **Max Distance** without a hit. 1 is open, 0 fully occluded;
+  **Invert** swaps them for a dirt mask. The mesh blocks its own rays (**Include Self**), and any DynMeshes on the optional
+  `Occluders` pin block them too, each placed by its own target actor (Convert To Local Space).
+  - **Ray Count** (64), **Max Distance** (world cm, 100, 0 is unlimited; a shorthand, default attribute
+    `OcclusionDistance`) and **Bias** (0.1 cm off the surface). The node **Seed** spins the ray pattern per vertex, drawn from
+    the vertex's local position, so vertices sharing a place match and the same seed always gives the same values. Few rays
+    look speckled: raise Ray Count or add Painter | Blur.
+  - Works on points (`Point | Paint`) when something is on Occluders. Distances are world distances on every target.
+  - On a Builder it is evaluated on each seed's own mesh, so copies do not shade each other. Realise first for that.
+- **Thickness Painter** (`Painter | Thickness`, 2026-12-23): rays go inward in a cone (**Cone Angle**, 60 degrees in full)
+  opposite the normal, and the average depth to the other side is divided by **Max Thickness** (world cm, 50; a shorthand,
+  default attribute `MaxThickness`). 0 is thin, 1 is Max Thickness or more; **Invert** gives the thin parts.
+  - Depth is measured along the normal, not along the ray, so a slab measures exactly its own thickness at any Cone Angle.
+  - **Ray Count** (16), **Seed** as above, and **Bias** (0.01 cm inside the surface), which must be smaller than the thinnest wall.
+  - Needs a closed mesh. An open one still paints, with a warning: a ray that leaves through an opening counts as Max
+    Thickness. Overlapping parts are measured to the first surface met, so Self Union them first.
+
+  Both work out every vertex in `Prepare()`, in parallel, through `PCGUtilsDynMeshOcclusion::FOccluderSet`, the ray query behind
+  Select | By Mesh Occlusion. They cost far more than other Painters, and a Painter used twice in one chain runs
+  twice (see [Shared results](#shared-results)). Tests: `PCGUtils.DynMesh.Painter.AmbientOcclusion.*`, `...Thickness.*`; timings:
+  `PCGUtilsPerf.Painter.*`.
 - **Painter Blend**: blends base `A` with blend `B` using Add, Subtract (`A-B`), Multiply, Darken (Min),
   Lighten (Max), Mix (Normal), or Screen. Scalar/scalar inputs return a scalar; mixed/color inputs return color.
   Scalars broadcast to the color operand's valid channels. The base defines output channels; undefined blend
@@ -480,7 +521,7 @@ Combined color Painter:
 `Axis Gradient ----> Combine Painters.A -> Paint DynMesh Vertex Color (Write Channels = R, A)`
 
 The Painter providers deliberately leave spatial acceleration, per-point radii, non-spherical brushes,
-curves/remapping, noise, splines, textures, curvature, arbitrary named attributes, GPU evaluation, and destination
+curves/remapping, noise, splines, textures, arbitrary named attributes, GPU evaluation, and destination
 blend modes for later versions.
 
 ## Static Mesh Component Painter
@@ -557,7 +598,7 @@ of all sample positions of that dataset), Bounds Brush, Distance, Blend, Combine
 Separate (it averages over neighbouring points within Radius).
 
 **What is refused, with an error naming the reason:** By Vertex ID (needs a native DynMesh), Random Value By Mesh
-Island (needs triangles to find islands), Selection Switch / From Selection (a DynMesh Selector cannot classify
+Island (needs triangles to find islands), Curvature and Thickness (need a surface), Selection Switch / From Selection (a DynMesh Selector cannot classify
 points), and Blur with Keep Islands Separate (no islands). These checks fire only on a non-native target that has
 vertices and no triangles, so DynMesh and Static Mesh painting are unchanged. A refused input emits no output.
 

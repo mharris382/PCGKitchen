@@ -90,7 +90,7 @@ namespace
 					PCGLog::LogErrorOnGraph(FText::FromString(FString::Printf(TEXT("Seed %d: %s"), BuildContext.SeedIndex, *OrientationError)), EvaluationContext);
 					return false;
 				}
-				Factory->Fitting.ComputeLocalTransform(
+				BuildContext.ResolveFitting(Factory->Fitting).ComputeLocalTransform(
 					BuildContext.GetFittingTransform(), BuildContext.GetFittingBounds(), CandidateBounds, PlacementTransform,
 					BuildContext.UnfittedSeedScale);
 			}

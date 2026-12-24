@@ -33,14 +33,47 @@ FText UPCGGetMarkerDataSettings::GetNodeTooltipText() const
 {
 	return NSLOCTEXT("PCGGetMarkerDataElement", "NodeTooltip",
 		"Collects UPCGMarkerComponents as individual point data from actors and outputs them as PCG PointData. "
-		"Optionally outputs actor and component references as well");
+		"Optionally outputs actor and component references as well. Marker Name Pins adds a pin per name: markers "
+		"with that Marker Name go out on it, all others on Out.");
+}
+
+EPCGChangeType UPCGGetMarkerDataSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(PropertyChangedEvent);
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGGetMarkerDataSettings, MarkerNamePins))
+	{
+		// Adds, removes or renames output pins.
+		ChangeType |= EPCGChangeType::Structural;
+	}
+	return ChangeType;
 }
 #endif
+
+TArray<FName> UPCGGetMarkerDataSettings::GetMarkerNamePinLabels() const
+{
+	TArray<FName> Labels;
+	for (const FName Name : MarkerNamePins)
+	{
+		if (!Name.IsNone() && Name != PCGPinConstants::DefaultOutputLabel)
+		{
+			Labels.AddUnique(Name);
+		}
+	}
+	return Labels;
+}
 
 TArray<FPCGPinProperties> UPCGGetMarkerDataSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
 	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
+	for (const FName Label : GetMarkerNamePinLabels())
+	{
+		FPCGPinProperties& Pin = PinProperties.Emplace_GetRef(Label, EPCGDataType::Point);
+#if WITH_EDITOR
+		Pin.Tooltip = FText::Format(NSLOCTEXT("PCGGetMarkerDataElement", "MarkerNamePinTooltip",
+			"Markers whose Marker Name is {0}."), FText::FromName(Label));
+#endif
+	}
 	return PinProperties;
 }
 
@@ -66,6 +99,8 @@ void FPCGGetMarkerDataElement::ProcessActor(
 	TSet<FString> ActorTags;
 	Algo::Transform(FoundActor->Tags, ActorTags, NameToString);
 	
+	const TArray<FName> NamedPins = ShapeSettings->GetMarkerNamePinLabels();
+
 	TInlineComponentArray<UPCGMarkerComponent*, 4> ShapeComps;
 	FoundActor->GetComponents(ShapeComps);
 	for (UPCGMarkerComponent* ShapeComp : ShapeComps)
@@ -114,12 +149,17 @@ void FPCGGetMarkerDataElement::ProcessActor(
 			AddMetadataFromMarker(Context, ShapeSettings, FoundActor, ShapeComp, Meta);
 		}
 		
+		// A marker named in Marker Name Pins goes out on its own pin, everything else on Out.
+		const FName OutputPin = NamedPins.Contains(ShapeComp->PointData.MarkerName)
+			? ShapeComp->PointData.MarkerName : PCGPinConstants::DefaultOutputLabel;
+
 		// The marker's modifier stack decides what PCG actually receives (one marker can become many).
 		for (UPCGBasePointData* Result : FPCGUtilsModifierHelpers::ApplyOwnerStackToPoints(Context, ShapeComp, PCGUtilsPointArray::ToPointArray(Context, PointData),
 			!ShapeSettings->ComponentSettings.bSuppressWarnings))
 		{
 			FPCGTaggedData& TaggedData = Context->OutputData.TaggedData.Emplace_GetRef();
 			TaggedData.Data = Result;
+			TaggedData.Pin = OutputPin;
 			Algo::Transform(ShapeComp->ComponentTags, TaggedData.Tags, NameToString);
 			TaggedData.Tags.Append(ActorTags);
 		}

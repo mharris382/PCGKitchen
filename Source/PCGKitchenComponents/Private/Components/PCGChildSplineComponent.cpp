@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "PCGUtilsHelpers.h"
 #include "Templates/Greater.h"
+#include "Types/PCGUtilsDynMeshInlineTransform.h"
 
 namespace
 {
@@ -15,6 +16,44 @@ namespace
 		case EPCGChildSplineEndpointTangentMode::Free: return ESplinePointType::CurveCustomTangent;
 		default: return ESplinePointType::Curve;
 		}
+	}
+
+	/** How one tangent (arrive or leave) is taken: kept automatic, copied, or only its direction or length copied. */
+	enum class ETangentPart : uint8 { Automatic, Full, Direction, Magnitude };
+
+	void SplitTangentCopy(EPCGChildSplineTangentCopy Mode, ETangentPart& OutArrive, ETangentPart& OutLeave)
+	{
+		using E = EPCGChildSplineTangentCopy;
+		OutArrive = OutLeave = ETangentPart::Automatic;
+		switch (Mode)
+		{
+		case E::Both: OutArrive = OutLeave = ETangentPart::Full; break;
+		case E::Arrive: OutArrive = ETangentPart::Full; break;
+		case E::Leave: OutLeave = ETangentPart::Full; break;
+		case E::BothDirection: OutArrive = OutLeave = ETangentPart::Direction; break;
+		case E::BothMagnitude: OutArrive = OutLeave = ETangentPart::Magnitude; break;
+		case E::ArriveDirection: OutArrive = ETangentPart::Direction; break;
+		case E::ArriveMagnitude: OutArrive = ETangentPart::Magnitude; break;
+		case E::LeaveDirection: OutLeave = ETangentPart::Direction; break;
+		case E::LeaveMagnitude: OutLeave = ETangentPart::Magnitude; break;
+		default: break;
+		}
+	}
+
+	FVector ComposeTangent(const FVector& Source, const FVector& Automatic, ETangentPart Part)
+	{
+		switch (Part)
+		{
+		case ETangentPart::Full: return Source;
+		case ETangentPart::Direction: return Source.IsNearlyZero() ? Automatic : Source.GetSafeNormal() * Automatic.Size();
+		case ETangentPart::Magnitude: return Automatic.IsNearlyZero() ? Source : Automatic.GetSafeNormal() * Source.Size();
+		default: return Automatic;
+		}
+	}
+
+	bool HasCurveTangents(ESplinePointType::Type Type)
+	{
+		return Type == ESplinePointType::Curve || Type == ESplinePointType::CurveClamped || Type == ESplinePointType::CurveCustomTangent;
 	}
 
 	uint32 HashVector(const FVector& Value)
@@ -315,7 +354,12 @@ void UPCGChildSplineComponent::RefreshSpline()
 	}
 	TArray<FSplinePoint> CopiedPoints;
 	CopiedPoints.Reserve(SourceKeys.Num());
+	// The tracked spline's tangents at each copied point, in local space and per unit of this spline's input key, and
+	// whether the point takes them (false: Linear / Constant points and Automatic or Linear endpoints).
+	TArray<FVector> SourceArrive, SourceLeave;
+	TArray<bool> TakesTangents;
 	const FTransform SourceToLocal = GetSourceToLocal(*Source);
+	const auto HasAxis = [](int32 Mask, EPCGUtilsElementAxisFlags Axis) { return (Mask & static_cast<int32>(Axis)) != 0; };
 	for (int32 OutputIndex = 0; OutputIndex < SourceKeys.Num(); ++OutputIndex)
 	{
 		const float TraversalKey = SourceKeys[OutputIndex];
@@ -331,26 +375,58 @@ void UPCGChildSplineComponent::RefreshSpline()
 		FTransform SourceTransform = Source->GetTransformAtSplineInputKey(SourceKey, ESplineCoordinateSpace::Local, true);
 		SourceTransform.AddToTranslation(Offset);
 		const FTransform LocalTransform = SourceTransform * SourceToLocal;
-		const FVector LocalTangent = SourceToLocal.TransformVector(
-			Source->GetTangentAtSplineInputKey(SourceKey, ESplineCoordinateSpace::Local));
 
+		FVector Location = LocalTransform.GetLocation();
+		if (!HasAxis(CopyPositionAxes, EPCGUtilsElementAxisFlags::X)) { Location.X = Offset.X; }
+		if (!HasAxis(CopyPositionAxes, EPCGUtilsElementAxisFlags::Y)) { Location.Y = Offset.Y; }
+		if (!HasAxis(CopyPositionAxes, EPCGUtilsElementAxisFlags::Z)) { Location.Z = Offset.Z; }
+		FRotator Rotation = LocalTransform.Rotator();
+		if (!HasAxis(CopyRotationAxes, EPCGUtilsElementAxisFlags::X)) { Rotation.Roll = 0.0; }
+		if (!HasAxis(CopyRotationAxes, EPCGUtilsElementAxisFlags::Y)) { Rotation.Pitch = 0.0; }
+		if (!HasAxis(CopyRotationAxes, EPCGUtilsElementAxisFlags::Z)) { Rotation.Yaw = 0.0; }
+		FVector Scale = LocalTransform.GetScale3D();
+		if (!HasAxis(CopyScaleAxes, EPCGUtilsElementAxisFlags::X)) { Scale.X = 1.0; }
+		if (!HasAxis(CopyScaleAxes, EPCGUtilsElementAxisFlags::Y)) { Scale.Y = 1.0; }
+		if (!HasAxis(CopyScaleAxes, EPCGUtilsElementAxisFlags::Z)) { Scale.Z = 1.0; }
+
+		// A tracked point that is one of the source's own points has its own arrive and leave tangents; one between them
+		// (only the two ends can be) has the curve's derivative on both sides.
 		ESplinePointType::Type PointType = ESplinePointType::Curve;
+		FVector Arrive, Leave;
 		const bool bIsExactSourcePoint = FMath::IsNearlyEqual(SourceKey, FMath::RoundToFloat(SourceKey));
 		if (bIsExactSourcePoint)
 		{
-			PointType = Source->GetSplinePointType(FMath::RoundToInt(SourceKey) % NumSourcePoints);
+			const int32 SourceIndex = FMath::RoundToInt(SourceKey) % NumSourcePoints;
+			PointType = Source->GetSplinePointType(SourceIndex);
+			Arrive = Source->GetArriveTangentAtSplinePoint(SourceIndex, ESplineCoordinateSpace::Local);
+			Leave = Source->GetLeaveTangentAtSplinePoint(SourceIndex, ESplineCoordinateSpace::Local);
 		}
-		if (OutputIndex == 0)
+		else
 		{
-			PointType = ToSplinePointType(StartTangentMode);
+			Arrive = Leave = Source->GetTangentAtSplineInputKey(SourceKey, ESplineCoordinateSpace::Local);
 		}
-		else if (OutputIndex == SourceKeys.Num() - 1)
+		// Each segment of this spline spans part of one source segment, one input key here against Span keys there, so
+		// the tangents on either side shrink by that span to give the same curve.
+		const float SpanBefore = OutputIndex > 0 ? SourceKeys[OutputIndex] - SourceKeys[OutputIndex - 1] : 1.0f;
+		const float SpanAfter = OutputIndex + 1 < SourceKeys.Num() ? SourceKeys[OutputIndex + 1] - SourceKeys[OutputIndex] : 1.0f;
+		Arrive = SourceToLocal.TransformVector(Arrive) * SpanBefore;
+		Leave = SourceToLocal.TransformVector(Leave) * SpanAfter;
+
+		bool bTakesTangents = HasCurveTangents(PointType);
+		const bool bFirst = OutputIndex == 0;
+		const bool bLast = OutputIndex == SourceKeys.Num() - 1;
+		if (bFirst || bLast)
 		{
-			PointType = ToSplinePointType(EndTangentMode);
+			const EPCGChildSplineEndpointTangentMode EndMode = bFirst ? StartTangentMode : EndTangentMode;
+			PointType = ToSplinePointType(EndMode);
+			bTakesTangents = EndMode == EPCGChildSplineEndpointTangentMode::Free;
 		}
 
-		CopiedPoints.Emplace(static_cast<float>(OutputIndex), LocalTransform.GetLocation(), LocalTangent, LocalTangent,
-			LocalTransform.Rotator(), LocalTransform.GetScale3D(), PointType);
+		CopiedPoints.Emplace(static_cast<float>(OutputIndex), Location, Arrive, Leave, Rotation, Scale,
+			bTakesTangents ? ESplinePointType::Curve : PointType);
+		SourceArrive.Add(Arrive);
+		SourceLeave.Add(Leave);
+		TakesTangents.Add(bTakesTangents);
 	}
 
 	FreeStartPointCount = FMath::Max(0, FreeStartPointCount);
@@ -399,6 +475,33 @@ void UPCGChildSplineComponent::RefreshSpline()
 	AddPoints(NewPoints, false);
 	SetClosedLoop(false, false);
 	UpdateSpline();
+
+	// The tracked points were added with automatic tangents; now give them the copied ones. Direction Only and Magnitude
+	// Only mix in the automatic tangent the point just got. A Free endpoint always gets custom tangents (the copied ones,
+	// or with None the automatic ones, to edit from).
+	ETangentPart ArrivePart, LeavePart;
+	SplitTangentCopy(CopyTangents, ArrivePart, LeavePart);
+	const int32 FirstCopied = FreeStartPointCount;
+	bool bSetTangents = false;
+	for (int32 Index = 0; Index < CopiedPoints.Num(); ++Index)
+	{
+		const bool bFreeEnd = (Index == 0 && StartTangentMode == EPCGChildSplineEndpointTangentMode::Free) ||
+			(Index == CopiedPoints.Num() - 1 && EndTangentMode == EPCGChildSplineEndpointTangentMode::Free);
+		if (!TakesTangents[Index] || (!bFreeEnd && ArrivePart == ETangentPart::Automatic && LeavePart == ETangentPart::Automatic))
+		{
+			continue;
+		}
+		const int32 PointIndex = FirstCopied + Index;
+		const FVector AutoArrive = GetArriveTangentAtSplinePoint(PointIndex, ESplineCoordinateSpace::Local);
+		const FVector AutoLeave = GetLeaveTangentAtSplinePoint(PointIndex, ESplineCoordinateSpace::Local);
+		SetTangentsAtSplinePoint(PointIndex, ComposeTangent(SourceArrive[Index], AutoArrive, ArrivePart),
+			ComposeTangent(SourceLeave[Index], AutoLeave, LeavePart), ESplineCoordinateSpace::Local, false);
+		bSetTangents = true;
+	}
+	if (bSetTangents)
+	{
+		UpdateSpline();
+	}
 	PreservedFreeStartPointCount = FreeStartPointCount;
 	PreservedFreeEndPointCount = FreeEndingPointCount;
 	LastSourceHash = CalculateSourceHash();
@@ -406,6 +509,27 @@ void UPCGChildSplineComponent::RefreshSpline()
 }
 
 #if WITH_EDITOR
+bool UPCGChildSplineComponent::CanEditChange(const FProperty* InProperty) const
+{
+	if (!Super::CanEditChange(InProperty) || !InProperty)
+	{
+		return false;
+	}
+	// Templates (Blueprint defaults) have no parent yet, so their settings stay editable.
+	if (IsTemplate() || InProperty->GetOwnerClass() != UPCGChildSplineComponent::StaticClass())
+	{
+		return true;
+	}
+	const FName Name = InProperty->GetFName();
+	if (Name == GET_MEMBER_NAME_CHECKED(UPCGChildSplineComponent, bCopyExternalSpline) ||
+		Name == GET_MEMBER_NAME_CHECKED(UPCGChildSplineComponent, ExternalSplineActor) ||
+		Name == GET_MEMBER_NAME_CHECKED(UPCGChildSplineComponent, ExternalSplineComponentTag))
+	{
+		return true;
+	}
+	return GetSourceSpline() != nullptr;
+}
+
 void UPCGChildSplineComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if (const USplineComponent* Source = GetSourceSpline(); Source && !Source->IsClosedLoop())

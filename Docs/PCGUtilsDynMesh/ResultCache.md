@@ -16,7 +16,7 @@ A stored result is reused only when all of these are the same as when it was sto
 
 | Compared | How |
 | --- | --- |
-| The node's settings | Every setting, with override pins applied. Inline sub-objects (a Modifier stack) by content |
+| The node's settings | Every saved setting, with override pins applied. Inline sub-objects (a Modifier stack) by content. Not the settings object's name or its transient `UID` (see below) |
 | The mesh on the main input | By content: vertices, triangles, every attribute layer, which element IDs are in use, the material list |
 | A selection on the main input | Its element type and its elements |
 | The input's `@Data` attributes | Names, types and values, except the two mesh identity attributes |
@@ -27,6 +27,11 @@ A stored result is reused only when all of these are the same as when it was sto
 | How many inputs the node has, and which one this is | An operation is told both |
 
 A mesh that an upstream node built again is still a match when its content is the same. That is the point: `Get Static Mesh Data` hands over a new object on every run.
+
+Settings are hashed as a saving archive, as a delta against the class defaults, skipping transient properties. Until
+2026-12-22 the hash also read the settings object's own name (`UObject::Serialize` writes it for an archive that neither
+loads nor saves) and `UPCGData::UID`, so a node whose overrides were connected, for which PCG makes a fresh copy of the
+settings on every run, never found its result. `PCGUtils.Fracture.Operations.Path.CutterCacheSettingsHash` covers it.
 
 ## What is not compared
 
@@ -51,6 +56,17 @@ Extra outputs (a second mesh pin, companion data) are stored and emitted again w
 - A run that logged a warning or an error on the graph. The node runs again next time, so the message shows every time.
 - A Builder input. A Builder is not built by the process node, so there is nothing to keep.
 - A result larger than the whole memory limit.
+
+## Other users of the same memory limit
+
+`Fracture | Path` keeps its finished cutter here when its **Cache Cutter** setting is on (Optimizations, advanced, off by
+default). It is not a DynMesh result but an immutable payload (the combined cutter, the grout channels and the per-path
+cutters) counted at its full size under the same `MaxMegabytes`, dropped by the same `Clear`, and counted in the same
+`LogStats` line. The key is every setting of the node, every path by content in order (point transforms, metadata entry
+keys and the data's full content CRC; splines by content) and the actor transform. See `Docs/GCFracturePerformance.md`.
+
+The cache takes a lock around its bookkeeping, so a node running on a worker thread can use it. Lowering `MaxMegabytes`
+drops what no longer fits at once; `0` stores nothing. `LogStats` also reports the peak held since stats were reset.
 
 ## Which nodes have it
 

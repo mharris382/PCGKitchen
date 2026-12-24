@@ -17,7 +17,11 @@
 #include "Geometry/PCGUtilsDynMeshPathReader.h"
 #include "Geometry/PCGUtilsDynMeshPathSweep.h"
 #include "GeometryCollection/GeometryCollection.h"
+#include "Async/ParallelFor.h"
+#include "Geometry/PCGUtilsDynMeshContentHash.h"
+#include "Geometry/PCGUtilsDynMeshResultCache.h"
 #include "Helpers/PCGUtilsParallelInputs.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshQueries.h"
 #include "PCGContext.h"
@@ -290,6 +294,7 @@ void UPCGPathFractureFactoryData::ComputeBoneAttributes(const FGeometryCollectio
 		return;
 	}
 
+	TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_PathFracture_ClassifyPaths);
 	TArray<int32> Inside;
 	FindPiecesInsideCutter(InCollection, InFirstNewBone, InCut, Inside);
 
@@ -382,6 +387,71 @@ void UPCGPathFractureFactoryData::ComputeBoneAttributes(const FGeometryCollectio
 			if (Intersections) { (*Intersections)[Index] = bSeveral ? 1.0 : 0.0; }
 		}
 	}
+}
+
+// --- Cutter cache -----------------------------------------------------------------------------------------
+
+namespace
+{
+	/** The finished cutter, shared and immutable: what a Fracture | Path factory needs from its paths. */
+	struct FPCGPathFractureCutterPayload final : public FPCGUtilsDynMeshCachedResult::FPayload
+	{
+		TSharedPtr<const FDynamicMesh3> Cutter;
+		TSharedPtr<const FDynamicMesh3> Channels;
+		TArray<TSharedPtr<const FDynamicMesh3>> PathCutters;
+		int32 NumParts = 0;
+
+		virtual int64 GetByteCount() const override
+		{
+			int64 Bytes = sizeof(*this) + PathCutters.GetAllocatedSize();
+			for (const TSharedPtr<const FDynamicMesh3>& Mesh : {Cutter, Channels})
+			{
+				Bytes += Mesh ? sizeof(FDynamicMesh3) + FPCGUtilsDynMeshResultCache::EstimateMeshBytes(*Mesh) : 0;
+			}
+			for (const TSharedPtr<const FDynamicMesh3>& Mesh : PathCutters)
+			{
+				Bytes += Mesh ? sizeof(FDynamicMesh3) + FPCGUtilsDynMeshResultCache::EstimateMeshBytes(*Mesh) : 0;
+			}
+			return Bytes;
+		}
+	};
+
+#if WITH_EDITOR
+	/**
+	 * Everything that shapes the cutter: every reflected setting of the node (overrides applied), the actor transform the
+	 * paths are brought in with, and every path in order. Point paths add each point's transform and metadata entry at 128
+	 * bits, and their full content CRC (attributes included) on top; splines add their full content CRC. Data with no
+	 * content CRC adds its unique ID, so it only matches the very same object. Equal counts or bounds never match on their own.
+	 */
+	FPCGUtilsDynMeshContentHash PathFractureCacheKey(const UPCGPathFractureSettings& Settings, const TArray<FPCGTaggedData>& PathInputs,
+		const FTransform& LocalToWorld)
+	{
+		FPCGUtilsDynMeshHasher Hasher;
+		Hasher.AddText(TEXT("Fracture | Path cutter, format 1"));
+		Hasher.AddText(Settings.GetClass()->GetPathName());
+		Hasher.SetContentRoot(&Settings);
+		const_cast<UPCGPathFractureSettings&>(Settings).Serialize(Hasher);
+		Hasher.AddTransform(LocalToWorld);
+		Hasher.AddValue(PathInputs.Num());
+		for (const FPCGTaggedData& Input : PathInputs)
+		{
+			Hasher.AddInputData(Input.Data, {});
+			if (const UPCGBasePointData* Points = Cast<const UPCGBasePointData>(Input.Data))
+			{
+				Hasher.AddValue(Points->GetNumPoints());
+				for (const FTransform& Transform : Points->GetConstTransformValueRange())
+				{
+					Hasher.AddTransform(Transform);
+				}
+				for (const int64 Entry : Points->GetConstMetadataEntryValueRange())
+				{
+					Hasher.AddValue(Entry);
+				}
+			}
+		}
+		return Hasher.Finalize();
+	}
+#endif
 }
 
 // --- Settings --------------------------------------------------------------------------------------------
@@ -490,191 +560,293 @@ UPCGUtilsFractureFactoryData* UPCGPathFractureSettings::CreateFractureFactory(
 	PCGUtilsDynMeshPathReader::FOptions ReadOptions;
 	ReadOptions.ClosedAttributeName = PathClosedAttributeName;
 
-	TSharedRef<FDynamicMesh3> Cutter = MakeShared<FDynamicMesh3>();
-	Cutter->EnableAttributes();
-	Cutter->Attributes()->EnableMaterialID();
-	// The channels on their own: what they cut out is the grout. A filled loop cuts out a piece like any other.
-	TSharedRef<FDynamicMesh3> Channels = MakeShared<FDynamicMesh3>();
-	int32 NumChannels = 0;
-	// Any failed path stops the node, so these line up with the Paths pin.
-	TArray<TSharedPtr<const FDynamicMesh3>> PathCutters;
-	int32 NumParts = 0;
-	bool bAnyFailed = false;
-
-	for (int32 PathIndex = 0; PathIndex < PathInputs.Num(); ++PathIndex)
+	// Builds every path's part and the combined, self-unioned cutter. Null when a path failed (it has said why).
+	auto BuildCutter = [&]() -> TSharedPtr<FPCGPathFractureCutterPayload>
 	{
-		const UPCGData* Data = PathInputs[PathIndex].Data;
-		const FText Index = FText::AsNumber(PathIndex);
+		TSharedRef<FDynamicMesh3> Cutter = MakeShared<FDynamicMesh3>();
+		Cutter->EnableAttributes();
+		Cutter->Attributes()->EnableMaterialID();
+		// The channels on their own: what they cut out is the grout. A filled loop cuts out a piece like any other.
+		TSharedRef<FDynamicMesh3> Channels = MakeShared<FDynamicMesh3>();
+		int32 NumChannels = 0;
+		// Any failed path stops the node, so these line up with the Paths pin.
+		TArray<TSharedPtr<const FDynamicMesh3>> PathCutters;
+		int32 NumParts = 0;
+		bool bAnyFailed = false;
 
-		Sweep::FPath Path;
-		FText Error;
-		if (!PCGUtilsDynMeshPathReader::ReadPath(Data, ReadOptions, LocalToWorld, PathIndex, Path, Error))
+		struct FPathFracturePart
 		{
-			PathFractureError(InContext, Error);
-			bAnyFailed = true;
-			continue;
-		}
+			FDynamicMesh3 Mesh;
+			bool bFilled = false;
+			bool bBuilt = false;
+			TOptional<FText> Error;
+		};
+		TArray<FPathFracturePart> Parts;
+		Parts.SetNum(PathInputs.Num());
 
-		const int32 NumPoints = Path.Points.Num();
-		const int32 MinPoints = Path.bClosed ? 3 : 2;
-		if (NumPoints < MinPoints)
+		// Each path is read and swept into its own mesh, touching nothing shared, so the paths are built side by side. Errors
+		// are kept and reported below in path order, and the parts are combined in path order, so the result does not depend
+		// on which path finished first.
+		auto BuildPart = [&](int32 PathIndex)
 		{
-			PathFractureError(InContext, FText::Format(LOCTEXT("TooFewPoints",
-				"Paths input {0} has {1} point(s); {2} path needs at least {3}."), Index, FText::AsNumber(NumPoints),
-				Path.bClosed ? LOCTEXT("AClosed", "a closed") : LOCTEXT("AnOpen", "an open"), FText::AsNumber(MinPoints)));
-			bAnyFailed = true;
-			continue;
-		}
+			TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_PathFracture_BuildPath);
+			FPathFracturePart& Result = Parts[PathIndex];
+			const UPCGData* Data = PathInputs[PathIndex].Data;
+			const FText Index = FText::AsNumber(PathIndex);
 
-		const bool bFilled = Path.bClosed && ClosedPathMode == EPCGPathFractureClosedPathMode::Filled;
-		const UPCGBasePointData* PointData = Cast<const UPCGBasePointData>(Data);
-
-		// Width and depth: the constant, or per point from point data.
-		TPCGUtilsPointValues<double> Widths, Depths;
-		auto ReadDimension = [&](const FPCGUtilsPointShorthandDoubleAbs& Shorthand, const FText& Label, TPCGUtilsPointValues<double>& Out)
-		{
-			if (Shorthand.IsAttribute() && !PointData)
+			Sweep::FPath Path;
+			FText Error;
+			if (!PCGUtilsDynMeshPathReader::ReadPath(Data, ReadOptions, LocalToWorld, PathIndex, Path, Error))
 			{
-				PathFractureError(InContext, FText::Format(LOCTEXT("SplineAttribute",
-					"Paths input {0} is a spline, which has no points to read {1} from ('{2}'). Set {1} to Constant, or "
-					"convert the spline to points first."), Index, Label, Shorthand.Attribute.GetDisplayText()));
-				return false;
+				Result.Error = (Error);
+				return;
 			}
-			FText ReadError;
-			if (!Shorthand.TryRead(PointData, Out, ReadError, Label, PathIndex))
+
+			const int32 NumPoints = Path.Points.Num();
+			const int32 MinPoints = Path.bClosed ? 3 : 2;
+			if (NumPoints < MinPoints)
 			{
-				PathFractureError(InContext, ReadError);
-				return false;
+				Result.Error = (FText::Format(LOCTEXT("TooFewPoints",
+					"Paths input {0} has {1} point(s); {2} path needs at least {3}."), Index, FText::AsNumber(NumPoints),
+					Path.bClosed ? LOCTEXT("AClosed", "a closed") : LOCTEXT("AnOpen", "an open"), FText::AsNumber(MinPoints)));
+				return;
 			}
-			const int32 Count = Out.IsPerPoint() ? Out.PerPoint.Num() : 1;
-			for (int32 Point = 0; Point < Count; ++Point)
+
+			Result.bFilled = Path.bClosed && ClosedPathMode == EPCGPathFractureClosedPathMode::Filled;
+			const bool bFilled = Result.bFilled;
+			const UPCGBasePointData* PointData = Cast<const UPCGBasePointData>(Data);
+
+			// Width and depth: the constant, or per point from point data.
+			TPCGUtilsPointValues<double> Widths, Depths;
+			auto ReadDimension = [&](const FPCGUtilsPointShorthandDoubleAbs& Shorthand, const FText& Label, TPCGUtilsPointValues<double>& Out)
 			{
-				const double Value = Out.Get(Point);
-				if (!FMath::IsFinite(Value) || Value <= 0.0)
+				if (Shorthand.IsAttribute() && !PointData)
 				{
-					PathFractureError(InContext, Out.IsPerPoint()
-						? FText::Format(LOCTEXT("BadDimensionPoint", "Paths input {0}, point {1}: {2} is {3}; it must be more than 0."),
-							Index, FText::AsNumber(Point), Label, FText::AsNumber(Value))
-						: FText::Format(LOCTEXT("BadDimension", "Paths input {0}: {1} is {2}; it must be more than 0."),
-							Index, Label, FText::AsNumber(Value)));
+					Result.Error = (FText::Format(LOCTEXT("SplineAttribute",
+						"Paths input {0} is a spline, which has no points to read {1} from ('{2}'). Set {1} to Constant, or "
+						"convert the spline to points first."), Index, Label, Shorthand.Attribute.GetDisplayText()));
 					return false;
 				}
-			}
-			if (Out.IsPerPoint())
-			{
-				for (double& Value : Out.PerPoint)
+				FText ReadError;
+				if (!Shorthand.TryRead(PointData, Out, ReadError, Label, PathIndex))
 				{
-					Value *= DimensionScale;
+					Result.Error = (ReadError);
+					return false;
+				}
+				const int32 Count = Out.IsPerPoint() ? Out.PerPoint.Num() : 1;
+				for (int32 Point = 0; Point < Count; ++Point)
+				{
+					const double Value = Out.Get(Point);
+					if (!FMath::IsFinite(Value) || Value <= 0.0)
+					{
+						Result.Error = (Out.IsPerPoint()
+							? FText::Format(LOCTEXT("BadDimensionPoint", "Paths input {0}, point {1}: {2} is {3}; it must be more than 0."),
+								Index, FText::AsNumber(Point), Label, FText::AsNumber(Value))
+							: FText::Format(LOCTEXT("BadDimension", "Paths input {0}: {1} is {2}; it must be more than 0."),
+								Index, Label, FText::AsNumber(Value)));
+						return false;
+					}
+				}
+				if (Out.IsPerPoint())
+				{
+					for (double& Value : Out.PerPoint)
+					{
+						Value *= DimensionScale;
+					}
+				}
+				else
+				{
+					Out.Single *= DimensionScale;
+				}
+				return true;
+			};
+			if (!ReadDimension(Depth, LOCTEXT("DepthLabel", "Depth"), Depths)
+				|| (!bFilled && !ReadDimension(Width, LOCTEXT("WidthLabel", "Width"), Widths)))
+			{
+				return;
+			}
+			if (bFilled)
+			{
+				Widths.Single = 1.0;
+			}
+
+			if (CutDirection == EPCGPathFractureCutDirection::Fixed)
+			{
+				const FQuat Rotation = FRotationMatrix::MakeFromZ(FixedUp).ToQuat();
+				for (Sweep::FPathPoint& Point : Path.Points)
+				{
+					Point.Rotation = Rotation;
+				}
+			}
+
+			Sweep::FSweepOptions Options;
+			Options.Orientation = Sweep::EOrientation::FollowPath;
+			// Point paths run straight unless smoothed; splines follow their curve.
+			Options.bUseTangents = !Path.bTangentsDerived || bSmoothPointPaths;
+			Options.bUsePointScale = false;
+			Options.CornerMode = Sweep::ECornerMode::Mitre;
+			Sweep::SharpenCorners(Path, Options);
+
+			TArray<FPathFractureRing> Rings;
+			PathFractureRings(Path, Options, CurveSubdivisions, Widths, Depths, Rings);
+
+			FDynamicMesh3& Part = Result.Mesh;
+			int32 RejectedTriangles = 0;
+			const double PartOverlap = Overlap * DimensionScale;
+			if (bFilled)
+			{
+				FVector Up = FixedUp;
+				if (CutDirection == EPCGPathFractureCutDirection::PathDown)
+				{
+					Up = FVector::ZeroVector;
+					for (const FPathFractureRing& Ring : Rings)
+					{
+						Up += Ring.Sample.Rotation.GetAxisZ();
+					}
+					if (!Up.Normalize())
+					{
+						Result.Error = (FText::Format(LOCTEXT("NoAverageUp",
+							"Paths input {0}: the points' up axes cancel out, so a Filled loop has no single cut direction. "
+							"Set Cut Direction to Fixed."), Index));
+						return;
+					}
+				}
+				if (!PathFractureBuildFilled(Rings, Up, PartOverlap, Part, RejectedTriangles))
+				{
+					Result.Error = (FText::Format(LOCTEXT("NotTriangulated",
+						"Paths input {0}: the closed loop could not be filled. Seen along the cut direction it has no area."), Index));
+					return;
 				}
 			}
 			else
 			{
-				Out.Single *= DimensionScale;
+				PathFractureBuildChannel(Rings, Path.bClosed, CrossSection, PartOverlap, Part, RejectedTriangles);
 			}
-			return true;
+
+			if (RejectedTriangles > 0 || !PathFractureIsClosed(Part))
+			{
+				Result.Error = (bFilled
+					? FText::Format(LOCTEXT("FilledNotSolid",
+						"Paths input {0}: the filled loop did not make a closed cutter. The loop probably crosses itself seen "
+						"along the cut direction, or repeats a point."), Index)
+					: FText::Format(LOCTEXT("ChannelNotSolid",
+						"Paths input {0}: the channel did not make a closed cutter. The path probably repeats a point."), Index));
+				return;
+			}
+
+			PathFractureFaceOutwards(Part);
+			PCGMeshFractureCutter::EnsureNormals(Part);
+			Result.bBuilt = true;
 		};
-		if (!ReadDimension(Depth, LOCTEXT("DepthLabel", "Depth"), Depths)
-			|| (!bFilled && !ReadDimension(Width, LOCTEXT("WidthLabel", "Width"), Widths)))
-		{
-			bAnyFailed = true;
-			continue;
-		}
-		if (bFilled)
-		{
-			Widths.Single = 1.0;
-		}
 
-		if (CutDirection == EPCGPathFractureCutDirection::Fixed)
 		{
-			const FQuat Rotation = FRotationMatrix::MakeFromZ(FixedUp).ToQuat();
-			for (Sweep::FPathPoint& Point : Path.Points)
+			TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_PathFracture_BuildPaths);
+			// A handful of short paths costs less than starting the workers.
+			constexpr int32 MinPathsForParallel = 4;
+			if (PathInputs.Num() >= MinPathsForParallel && PCGUtilsParallelInputs::IsEnabledGlobally())
 			{
-				Point.Rotation = Rotation;
+				ParallelFor(PathInputs.Num(), BuildPart, EParallelForFlags::Unbalanced);
+			}
+			else
+			{
+				for (int32 PathIndex = 0; PathIndex < PathInputs.Num(); ++PathIndex)
+				{
+					BuildPart(PathIndex);
+				}
 			}
 		}
 
-		Sweep::FSweepOptions Options;
-		Options.Orientation = Sweep::EOrientation::FollowPath;
-		// Point paths run straight unless smoothed; splines follow their curve.
-		Options.bUseTangents = !Path.bTangentsDerived || bSmoothPointPaths;
-		Options.bUsePointScale = false;
-		Options.CornerMode = Sweep::ECornerMode::Mitre;
-		Sweep::SharpenCorners(Path, Options);
-
-		TArray<FPathFractureRing> Rings;
-		PathFractureRings(Path, Options, CurveSubdivisions, Widths, Depths, Rings);
-
-		FDynamicMesh3 Part;
-		int32 RejectedTriangles = 0;
-		const double PartOverlap = Overlap * DimensionScale;
-		if (bFilled)
 		{
-			FVector Up = FixedUp;
-			if (CutDirection == EPCGPathFractureCutDirection::PathDown)
+			TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_PathFracture_CombinePaths);
+			for (int32 PathIndex = 0; PathIndex < PathInputs.Num(); ++PathIndex)
 			{
-				Up = FVector::ZeroVector;
-				for (const FPathFractureRing& Ring : Rings)
+				FPathFracturePart& Result = Parts[PathIndex];
+				if (Result.Error.IsSet())
 				{
-					Up += Ring.Sample.Rotation.GetAxisZ();
-				}
-				if (!Up.Normalize())
-				{
-					PathFractureError(InContext, FText::Format(LOCTEXT("NoAverageUp",
-						"Paths input {0}: the points' up axes cancel out, so a Filled loop has no single cut direction. "
-						"Set Cut Direction to Fixed."), Index));
+					PathFractureError(InContext, Result.Error.GetValue());
 					bAnyFailed = true;
 					continue;
 				}
+				if (!Result.bBuilt)
+				{
+					bAnyFailed = true;
+					continue;
+				}
+				FDynamicMesh3& Part = Result.Mesh;
+				const bool bFilled = Result.bFilled;
+				FMeshIndexMappings Mappings;
+				FDynamicMeshEditor(&Cutter.Get()).AppendMesh(&Part, Mappings);
+				if (!bFilled)
+				{
+					FMeshIndexMappings ChannelMappings;
+					FDynamicMeshEditor(&Channels.Get()).AppendMesh(&Part, ChannelMappings);
+					++NumChannels;
+				}
+				PathCutters.Add(MakeShared<FDynamicMesh3>(MoveTemp(Part)));
+				++NumParts;
 			}
-			if (!PathFractureBuildFilled(Rings, Up, PartOverlap, Part, RejectedTriangles))
+		}
+
+		// A path that failed has already said why. Cutting with the rest would silently drop part of the pattern.
+		if (bAnyFailed || NumParts == 0)
+		{
+			return nullptr;
+		}
+
+		// One path cannot need a union unless it overlaps itself, which is exactly when the union matters, so it always runs.
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_PathFracture_FinishCutter);
+			if (!PCGMeshFractureCutter::Finish(Cutter.Get(), bSelfUnionInput, LOCTEXT("NodeLabel", "Fracture | Path"), InContext))
 			{
-				PathFractureError(InContext, FText::Format(LOCTEXT("NotTriangulated",
-					"Paths input {0}: the closed loop could not be filled. Seen along the cut direction it has no area."), Index));
-				bAnyFailed = true;
-				continue;
+				return nullptr;
 			}
 		}
-		else
-		{
-			PathFractureBuildChannel(Rings, Path.bClosed, CrossSection, PartOverlap, Part, RejectedTriangles);
-		}
 
-		if (RejectedTriangles > 0 || !PathFractureIsClosed(Part))
-		{
-			PathFractureError(InContext, bFilled
-				? FText::Format(LOCTEXT("FilledNotSolid",
-					"Paths input {0}: the filled loop did not make a closed cutter. The loop probably crosses itself seen "
-					"along the cut direction, or repeats a point."), Index)
-				: FText::Format(LOCTEXT("ChannelNotSolid",
-					"Paths input {0}: the channel did not make a closed cutter. The path probably repeats a point."), Index));
-			bAnyFailed = true;
-			continue;
-		}
+		TSharedRef<FPCGPathFractureCutterPayload> Built = MakeShared<FPCGPathFractureCutterPayload>();
+		Built->Cutter = Cutter;
+		Built->Channels = NumChannels > 0 ? TSharedPtr<const FDynamicMesh3>(Channels) : nullptr;
+		Built->PathCutters = MoveTemp(PathCutters);
+		Built->NumParts = NumParts;
+		return Built;
+	};
 
-		PathFractureFaceOutwards(Part);
-		PCGMeshFractureCutter::EnsureNormals(Part);
-		FMeshIndexMappings Mappings;
-		FDynamicMeshEditor(&Cutter.Get()).AppendMesh(&Part, Mappings);
-		if (!bFilled)
-		{
-			FMeshIndexMappings ChannelMappings;
-			FDynamicMeshEditor(&Channels.Get()).AppendMesh(&Part, ChannelMappings);
-			++NumChannels;
-		}
-		PathCutters.Add(MakeShared<FDynamicMesh3>(MoveTemp(Part)));
-		++NumParts;
-	}
-
-	// A path that failed has already said why. Cutting with the rest would silently drop part of the pattern.
-	if (bAnyFailed || NumParts == 0)
+	TSharedPtr<const FPCGPathFractureCutterPayload> Payload;
+#if WITH_EDITOR
+	const bool bUseCache = bCacheCutter && FPCGUtilsDynMeshResultCache::IsEnabled();
+	FPCGUtilsDynMeshContentHash CacheKey;
+	if (bUseCache)
 	{
-		return nullptr;
+		TRACE_CPUPROFILER_EVENT_SCOPE(PCGKitchen_PathFracture_CacheLookup);
+		CacheKey = PathFractureCacheKey(*this, PathInputs, LocalToWorld);
+		if (const TSharedPtr<const FPCGUtilsDynMeshCachedResult> Hit = FPCGUtilsDynMeshResultCache::Get().Find(CacheKey))
+		{
+			// Every entry under a Fracture | Path key carries this payload; the key's first text says whose it is.
+			Payload = StaticCastSharedPtr<const FPCGPathFractureCutterPayload>(Hit->Payload);
+		}
 	}
-
-	// One path cannot need a union unless it overlaps itself, which is exactly when the union matters, so it always runs.
-	if (!PCGMeshFractureCutter::Finish(Cutter.Get(), bSelfUnionInput, LOCTEXT("NodeLabel", "Fracture | Path"), InContext))
+#endif
+	if (Payload)
 	{
-		return nullptr;
+		UE_LOG(LogPCGUtilsFracture, Verbose, TEXT("Path Fracture: reused the cutter of %d path(s) from the result cache"), Payload->NumParts);
+	}
+	else
+	{
+		const TSharedPtr<FPCGPathFractureCutterPayload> Built = BuildCutter();
+		if (!Built)
+		{
+			return nullptr;
+		}
+		Payload = Built;
+#if WITH_EDITOR
+		if (bUseCache)
+		{
+			TSharedRef<FPCGUtilsDynMeshCachedResult> Entry = MakeShared<FPCGUtilsDynMeshCachedResult>();
+			Entry->Payload = Built;
+			FPCGUtilsDynMeshResultCache::Get().Store(CacheKey, Entry);
+			UE_LOG(LogPCGUtilsFracture, Verbose, TEXT("Path Fracture: kept a %.2f MB cutter in the result cache"),
+				static_cast<double>(Entry->Bytes) / (1024.0 * 1024.0));
+		}
+#endif
 	}
 
 	UPCGPathFractureFactoryData* Factory = InFactory
@@ -685,23 +857,23 @@ UPCGUtilsFractureFactoryData* UPCGPathFractureSettings::CreateFractureFactory(
 		return nullptr;
 	}
 
-	const FAxisAlignedBox3d Bounds = Cutter->GetBounds();
+	const FAxisAlignedBox3d Bounds = Payload->Cutter->GetBounds();
 	Factory->CutterBounds = FBox(Bounds.Min, Bounds.Max);
-	Factory->CuttingMesh = Cutter;
-	Factory->GroutMesh = NumChannels > 0 ? TSharedPtr<const FDynamicMesh3>(Channels) : nullptr;
+	Factory->CuttingMesh = Payload->Cutter;
+	Factory->GroutMesh = Payload->Channels;
 	Factory->CutDistribution = EMeshCutterCutDistribution::SingleCut;
 	Factory->ChanceToFracture = 1.0f;
 	Factory->bSplitIslands = bSplitIslands;
 	Factory->CloseVertexDistance = CloseVertexDistance;
 	Factory->VertexToSurfaceBridgeDistance = VertexToSurfaceBridgeDistance;
 	Factory->bSelfUnionInput = bSelfUnionInput;
-	Factory->NumPaths = NumParts;
-	Factory->PathCutters = MoveTemp(PathCutters);
+	Factory->NumPaths = Payload->NumParts;
+	Factory->PathCutters = Payload->PathCutters;
 
 	// The cutter as mesh data, for looking at and for selecting the pieces inside it.
 	if (UPCGUtilsDynMeshData* CutterData = PCGUtilsAsyncObjects::NewObject<UPCGUtilsDynMeshData>(InContext))
 	{
-		FDynamicMesh3 Copy(Cutter.Get());
+		FDynamicMesh3 Copy(*Payload->Cutter);
 		CutterData->Initialize(MoveTemp(Copy), TArray<UMaterialInterface*>());
 		FPCGTaggedData& CutterOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
 		CutterOutput.Data = CutterData;
@@ -709,7 +881,7 @@ UPCGUtilsFractureFactoryData* UPCGPathFractureSettings::CreateFractureFactory(
 	}
 
 	UE_LOG(LogPCGUtilsFracture, Verbose, TEXT("Path Fracture: cutter built from %d path(s), %d tri(s)%s"),
-		NumParts, Cutter->TriangleCount(), bSelfUnionInput ? TEXT(" (self-unioned)") : TEXT(""));
+		Payload->NumParts, Payload->Cutter->TriangleCount(), bSelfUnionInput ? TEXT(" (self-unioned)") : TEXT(""));
 	return Factory;
 }
 

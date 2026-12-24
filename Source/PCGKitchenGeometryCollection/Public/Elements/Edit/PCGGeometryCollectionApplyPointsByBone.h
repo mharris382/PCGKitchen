@@ -53,6 +53,9 @@ public:
 	virtual FText GetNodeTooltipText() const override;
 #endif
 
+	/** Nodes saved before FPCGUtilsCustomVersion::ApplyPointsByBoneFilterAll keep Existing Bone Attributes. */
+	virtual void Serialize(FArchive& Ar) override;
+
 	/** Required Integer32 point attribute: the bone each point writes to (GC | Bones To Points writes it). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	FName BoneIndexAttributeName = PCGUtilsGeometryCollectionIdentity::BoneIndexAttribute;
@@ -73,9 +76,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable, EditCondition="bApplyTransforms"))
 	bool bPointsAreWorldSpace = true;
 
-	/** Which point attributes are written. */
+	/**
+	 * Which point attributes are written. All (the default) writes every point attribute, so attributes made on the points
+	 * reach the bones. Existing Bone Attributes writes only those the bones already have.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
-	EPCGGeometryCollectionApplyAttributeFilter AttributeFilter = EPCGGeometryCollectionApplyAttributeFilter::ExistingBoneAttributes;
+	EPCGGeometryCollectionApplyAttributeFilter AttributeFilter = EPCGGeometryCollectionApplyAttributeFilter::All;
 
 	/** Point attribute names for Include and Exclude. A listed name missing from the points is an error under Include. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",

@@ -167,7 +167,7 @@ skipped with a warning). **GC | Apply Points By Bone** writes point attributes b
 | Bone Index Attribute Name | required Integer32 point attribute (`GC_BoneIndex`) |
 | Apply Transforms | on by default: bones follow their points (position and rotation) |
 | Points Are World Space | on by default; must match GC \| Bones To Points |
-| Attribute Filter | `Existing Bone Attributes` (default: only names the bones already have), `All`, `Include`, `Exclude` |
+| Attribute Filter | `All` (default: every point attribute), `Existing Bone Attributes` (only names the bones already have; what nodes saved before 1.2 use), `Include`, `Exclude` |
 | Attribute Names | the list for Include / Exclude |
 | Validate Source Identity + Source Id / State Id / Revision names | the points must come from this exact state |
 
@@ -1278,8 +1278,9 @@ The minimum input that fractures anything is **two sites inside the geometry**.
 - **Internal material override is a post-pass.** `Fracture GC`'s `Override Internal Material` retags *every*
   face marked internal, including any produced by an earlier fracture in the same chain. The fracture backend
   exposes no internal-material parameter at all.
-- **Fracture cannot be time-sliced.** A large Voronoi cut is one non-interruptible call and occupies a PCG
-  worker for its whole duration. Correctness over parallelism for V1.
+- **Fracture cannot be time-sliced.** A large Voronoi cut is one non-interruptible call. Since 2026-12-22 it no
+  longer holds the game thread: `GC | Fracture` solves on a task and resumes to publish, and solves several input
+  collections at once. One collection's operations still run one after another. See `Docs/GCFracturePerformance.md`.
 - **Three deep copies per fracture.** Ours, plus the two `FFractureEngineFracturing::VoronoiFracture` performs
   internally (`NewCopy<FGeometryCollection>` and the assign-back). Not avoidable without forking engine code.
 - **`GC_Bone` values are post-prune indices.** Pruning reindexes bones, so the layer written by `GC To DynMesh`

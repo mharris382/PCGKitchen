@@ -1,6 +1,8 @@
 #include "PCGUtils.h"
 #if WITH_EDITOR
 #include "HAL/IConsoleManager.h"
+#include "Misc/CoreDelegates.h"
+#include "Paths/PCGUtilsPathShapeFactory.h"
 #include "PCGModule.h"
 #include "PCGUtilsAutoRegen.h"
 #include "Settings/PCGUtilsSettings.h"
@@ -40,6 +42,26 @@ void FPCGUtils::ApplyEditorSettings()
 	{
 		FPCGUtilsAutoRegen::RegisterChangeTracker();
 		bRegisteredAutoRegenTracker = true;
+	}
+
+	// Path Shape pins: a blue-green, apart from the Builder copper and the Selector yellows, so "a path not yet
+	// placed" reads apart from "a mesh not yet made". Registered once the PCG registry exists.
+	static bool bPathShapePinColorRegistered = false;
+	if (!bPathShapePinColorRegistered)
+	{
+		bPathShapePinColorRegistered = true;
+		static const FLinearColor PathShapePinColor = FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("3FBFB0FF")));
+		FPCGModule::GetMutableDataTypeRegistry().RegisterPinColorFunction(
+			FPCGUtilsPathShapeFactoryDataTypeInfo::AsId(),
+			[](const FPCGDataTypeIdentifier&) { return PathShapePinColor; });
+		// The registry lives in the PCG module and module shutdown order is not guaranteed: clean up on PreExit, as PCGEditor does.
+		FCoreDelegates::OnPreExit.AddLambda([]()
+		{
+			if (FPCGModule::IsPCGModuleLoaded())
+			{
+				FPCGModule::GetMutableDataTypeRegistry().UnregisterPinColorFunction(FPCGUtilsPathShapeFactoryDataTypeInfo::AsId());
+			}
+		});
 	}
 
 	const UPCGUtilsSettings* Settings = GetDefault<UPCGUtilsSettings>();

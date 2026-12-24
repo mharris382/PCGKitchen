@@ -64,6 +64,21 @@ public:
 	UPROPERTY(EditAnywhere, Category="Marker|Editor", meta=(DisplayName="Fill Opacity", UIMin=0, UIMax=1))
 	float EditorFillOpacity = .1f;
 
+	/** Thickness of the marker's outline while it is not selected. 0 draws hairlines. */
+	UPROPERTY(EditAnywhere, Category="Marker|Editor", meta=(DisplayName="Line Thickness", ClampMin=0, UIMax=10))
+	float EditorLineThickness = 1.0f;
+
+	/** Thickness of the marker's outline while it is selected. */
+	UPROPERTY(EditAnywhere, Category="Marker|Editor", meta=(DisplayName="Selected Line Thickness", ClampMin=0, UIMax=10))
+	float EditorSelectedLineThickness = 2.0f;
+
+	/**
+	 * Draw the outline with the opacity (alpha) of Editor Unselected Color / Editor Selected Color. Off, the outline is
+	 * always opaque, whatever the colors' alpha.
+	 */
+	UPROPERTY(EditAnywhere, Category="Marker|Editor", meta=(DisplayName="Use Color Opacity For Lines"))
+	bool bUseEditorColorOpacityForLines = true;
+
 	/** Draw this marker as an ellipsoid fitted to its bounds instead of a box. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Marker|Editor", meta=(DisplayName="Draw As Ellipsoid"))
 	bool bDrawAsEllipsoid = false;

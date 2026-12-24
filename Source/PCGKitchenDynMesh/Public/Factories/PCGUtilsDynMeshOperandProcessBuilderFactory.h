@@ -9,7 +9,8 @@
 
 /**
  * Binary Builder expression. The primary (InA) is the frame: the operand (InB) is placed in the primary's bounding box by
- * the operand's own fitting settings, and then the two are combined (2026-12-18). The result is one finished mesh that
+ * the parts of the operand's own fitting that OperandFitting applies (none, on a node made since 2026-12-23), and then the
+ * two are combined (2026-12-18). The result is one finished mesh that
  * carries the primary's fitting. A legacy rerun of the chain (Rerun Builder Chain) fits the primary to the seed first,
  * and then the operand to the primary.
  */
@@ -34,6 +35,15 @@ public:
 	/** A sequential fold's second or later operand: handed to the operation as Invocation.bContinuesFold. */
 	UPROPERTY()
 	bool bContinuesFold = false;
+
+	/**
+	 * Which parts of the operand's own fitting apply when it is fitted to the primary's box (the node's Fitting settings).
+	 * Off: the operand keeps its own size with its pivot on the primary's frame. Defaults to everything on here, which is
+	 * what this data did before the setting existed: the node writes its own value in, so this default only matters to
+	 * data built directly in C++ (tests).
+	 */
+	UPROPERTY()
+	FPCGUtilsOptionalFittingSettings OperandFitting = FPCGUtilsOptionalFittingSettings::MakeAll();
 
 	virtual bool GetCarriedFitting(FPCGUtilsFittingDetails& OutFitting) const override
 	{

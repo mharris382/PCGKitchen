@@ -541,10 +541,15 @@ bool FPCGDynMeshPathToMeshElement::CanExecuteOnlyOnMainThread(FPCGContext* Conte
 
 bool FPCGDynMeshPathToMeshElement::ExecuteInternal(FPCGContext* Context) const
 {
+	check(Context);
+	return Run(Context, Context->GetInputSettings<UPCGDynMeshPathToMeshSettings>());
+}
+
+bool FPCGDynMeshPathToMeshElement::Run(FPCGContext* Context, const UPCGDynMeshPathToMeshSettings* Settings)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDynMeshPathToMeshElement::ExecuteInternal);
 	check(Context);
 
-	const UPCGDynMeshPathToMeshSettings* Settings = Context->GetInputSettings<UPCGDynMeshPathToMeshSettings>();
 	check(Settings);
 
 	if (StripPathToMeshDataPrefix(Settings->MeshTransformAttributeName).IsNone())

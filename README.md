@@ -52,8 +52,8 @@ pulling that authored data into a graph. Those utilities are still here and stil
 
 What the plugin has grown into is larger. The majority of the codebase is now **PCGKitchenDynMesh**, a layer that
 makes Dynamic Mesh geometry behave like ordinary composable PCG data — meshes flow between operations, subsets
-of geometry are described by reusable selectors, and mesh work can be deferred into recipes that are realized
-against points. **PCGKitchenPainter** builds on that to author vertex colors and vertex masks procedurally, and
+of geometry are described by reusable selectors, and Builders carry fitting rules that place finished meshes
+on points, along paths or against other meshes. **PCGKitchenPainter** builds on that to author vertex colors and vertex masks procedurally, and
 **PCGKitchenFracture** borrows Unreal's Geometry Collection stack as a transient modelling backend.
 
 The consistent goal across all of it is that these workflows should feel *native to PCG*: data flows between
@@ -175,6 +175,9 @@ middle of that pipeline.
 
 ### Builders
 
+**[Build a column that fits its point bounds](Docs/PCGUtilsDynMesh/ModelingWithBuilders.md)** walks through padding, reusable ends, spiral cutters and bottle ornaments.
+See also the [Builder checklist for agents](Docs/PCGUtilsDynMesh/BuilderAuthoring.md).
+
 A **Builder** is a mesh with fitting settings: it has its own size, and it knows how to scale and align itself to
 whatever you place it on.
 
@@ -265,6 +268,8 @@ transferring per-corner attributes between two representations of the same surfa
 
 ## Procedural Vertex Painting
 
+**[Painter — procedural masks and material variation](Docs/Painter.md)** covers height bands, packing surface IDs and tints into vertex colors, and reusing a field for displacement. See the [API and target reference](Docs/PCGUtilsPainter.md) for evaluation details.
+
 Vertex colors are cheap procedural data embedded directly in a mesh: material masks, texture and material
 blending, per-instance colour variation, surface effects, environment blending, and reusable mesh variation all
 fall out of having the right values in the right channels.
@@ -281,23 +286,26 @@ or a color with explicit valid channels; the consuming node decides where the re
 
 | Painter | What it evaluates |
 |---|---|
-| **Axis Gradient Painter** | A clamped projection between Start and End along a normalized axis, in mesh-local or world space, optionally inverted |
-| **Bounds Brush Painter** | PCG points as independently sized world-space brushes — oriented ellipsoids fitted to point bounds, or a uniform radius from an attribute — with an optional solid inner core, Hard/Linear/Smooth falloff, and Max/Min/Add/Multiply overlap reduction |
-| **Distance Painter** | Distance from each vertex to the PCG points in range (center, bounds sphere or bounds box; Euclidean, Manhattan or Chebyshev), blended between Min and Max Radius with Linear/Smooth/Power/Exponential/Curve falloff, a separate out-of-range value, and Nearest/Max/Min/Average/Add/Multiply for overlapping points |
-| **Painter by Vertex ID** | Explicit point → vertex correspondence, reading values from an attribute. Not projection, not falloff |
-| **Random Value by Mesh Island** | A deterministic value per connected component of the mesh, seeded stably so adding geometry elsewhere does not reshuffle existing islands |
-| **Selection Painter Switch** / **Selection to Painter** | A DynMesh Selector classifies every vertex, and each branch is a constant or another Painter |
+| **Painter \| Linear Gradient** | A clamped projection between Start and End along a normalized axis, in mesh-local or world space, optionally inverted |
+| **Painter \| Bounds Brush** | PCG points as independently sized world-space brushes — oriented ellipsoids fitted to point bounds, or a uniform radius from an attribute — with an optional solid inner core, Hard/Linear/Smooth falloff, and Max/Min/Add/Multiply overlap reduction |
+| **Painter \| Distance** | Distance from each vertex to the PCG points in range (center, bounds sphere or bounds box; Euclidean, Manhattan or Chebyshev), blended between Min and Max Radius with Linear/Smooth/Power/Exponential/Curve falloff, a separate out-of-range value, and Nearest/Max/Min/Average/Add/Multiply for overlapping points |
+| **Painter \| From Points** | Read point values using vertex IDs, PolyGroup IDs or nearest points |
+| **Painter \| Random Value By Mesh Island** | A deterministic value per connected component of the mesh, seeded stably so adding geometry elsewhere does not reshuffle existing islands |
+| **Painter \| Curvature** | Convex and concave folds within a world-space Radius, as Convex, Concave, Signed (0.5 is flat) or Absolute, mapped between a Min and Max Angle; independent of how finely the mesh is divided |
+| **Painter \| Ambient Occlusion** | The share of cosine-weighted rays from each vertex that escape within Max Distance (1 is open), against the mesh itself and optional Occluders |
+| **Painter \| Thickness** | Depth of the mesh behind each vertex, from rays cast inward within a cone and normalised by Max Thickness |
+| **Painter \| Selection Switch** / **Painter \| From Selection** | A DynMesh Selector classifies every vertex, and each branch is a constant or another Painter |
 
-**Composition** combines them: **Painter Blend** (Add, Subtract, Multiply, Darken, Lighten, Mix, Screen, with a
-Factor and an optional scalar Mask), and **Combine Painters**, which takes optional R / G / B / A Painter inputs
+**Composition** combines them: **Painter | Blend** (Add, Subtract, Multiply, Darken, Lighten, Mix, Screen, with a
+Factor and an optional scalar Mask), and **Painter | Combine**, which takes optional R / G / B / A Painter inputs
 and produces a single color Painter.
 
-**Consumers** write the result: **Paint DynMesh Vertex Color** and **Paint Static Mesh Vertex Colors**. Both
+**Consumers** write the result: **DynMesh | Paint Vertex Color** and **Paint Static Mesh Vertex Colors**. Both
 expose Write Channels, so a Painter graph can author the red channel without disturbing what is already in
 green, blue or alpha — and both scope their write by the usual selection/Selector contract.
 
-Whatever the target, the whole Painter graph is evaluated exactly once, against one canonical mesh, in a single
-traversal. Color writes are seam-aware: a vertex's result is written to every color element attached to it, so
+Each consumer evaluates the field on its target. Sharing a Painter between consumers can repeat evaluation.
+Mesh color writes are seam-aware: a vertex's result is written to every color element attached to it, so
 UV and normal seams do not show up as painting artifacts.
 
 ### Targets and limits
@@ -358,6 +366,8 @@ straight away (`UPCGUtilsHelpers::RefreshOwnerPCGBounds`); `Refresh Bounds` does
 Its purpose is to remove manual asset bookkeeping from tools that generate persistent assets.
 
 ### Splines and paths
+
+See [Choosing viewport controls for procedural models](Docs/ArtistControls.md) for marker-driven columns, bottle handles that follow the glass, and reusable fracture path processors.
 
 **PCG Spline Component** extends Unreal's spline component with the `PCGPathProvider` interface and shared
 `PathData`: a path group ID, **PathDensity**, **PathColor**, **PathWidth**, **PathHeight**, and a per-path
@@ -602,6 +612,8 @@ The contract and every node's rules are in `Docs/PCGUtilsVoxel.md`.
 
 ## Experimental — Procedural Fracture
 
+[Tennis court cracks](Docs/TennisCourtFracture.md) shows how spline and mesh paths share one fracture graph and how bone attributes limit the next Voronoi pass to the cut.
+
 > **`PCGKitchenFracture` is experimental.** The pipeline works end to end and is covered by round-trip tests, but
 > the node set is deliberately small and the module should be treated as a prototype.
 
@@ -751,10 +763,12 @@ Deeper written documentation lives in `Docs/`:
 | `Docs/PCGUtilsDynMesh/PrimitiveBuilder.md` | Builder fitting, padding and alignment; `Builder \| Star` and `Builder \| Static Mesh` |
 | `Docs/PCGUtilsDynMesh/ToBounds.md` | `DynMesh \| To Bounds`: bounding boxes per island or around everything, as points |
 | `Docs/PCGUtilsDynMesh/OffsetSurface.md` | `DynMesh \| Offset Surface`: growing or shrinking a mesh along its faces, per-direction flags |
+| `Docs/PCGUtilsDynMesh/Shrinkwrap.md` | `DynMesh \| Shrinkwrap`: projecting a mesh onto another, feathered selections, the Boundary and Feathered outputs |
 | `Docs/PCGUtilsDynMesh/Displace.md` | `DynMesh \| Displace`: texture displacement, triplanar mapping, the per-vertex scale modifier |
 | `Docs/PCGUtilsNiagara.md` | `Niagara \| Write User Parameters`: writing attribute values and arrays to Niagara components |
 | `Docs/PCGUtils/CaptureRestorePointProperties.md` | Capture / Restore point properties, several per node |
 | `Docs/PCGUtils/PathOffset.md` | `Path \| Offset`: Clipper2 offsets of closed paths, parallel paths and outlines of open ones, attribute inheritance |
+| `Docs/PCGUtils/PathShapes.md` | Path Shapes: `Path Shape \| Circle` ... `Braid`, `Image`; `Path \| Create`, `Path \| Create Along Path` (parallel copies along paths), `Builder \| Path Sweep` / `Path Fill` |
 | `Docs/PCGUtilsDynMesh/ExtrudeAlongPath.md` | `DynMesh \| Extrude Along Path`: profile and mesh sweeps, mitred corners, the side convention |
 | `Docs/PCGUtils/BitPackAttributes.md` | Packing small attributes into one value for Per Instance Custom Data; the Step node's Multi Step |
 | `Docs/PCGUtils/MiscMathNodes.md` | Small attribute maths nodes: Smooth Step, Step, Multi Step, Dominant Axis |

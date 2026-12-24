@@ -108,6 +108,22 @@ public:
 	FVector BuilderPreviewSeedSize = FVector(100.0);
 
 	/**
+	 * The output pin Update Builder Thumbnail reads on a PCG graph: the pin that gives the Builder (or DynMesh) drawn as
+	 * the asset's thumbnail. Required: a graph without an output pin of this name gets no thumbnail, and None turns
+	 * the action into an error. Out is the pin a Builder Assembly entry graph already uses.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="DynMesh|Thumbnails", meta=(DisplayName="Builder Thumbnail Output Pin"))
+	FName BuilderThumbnailOutputPin = TEXT("Out");
+
+	/**
+	 * The input pin Update Builder Thumbnail feeds, when the graph has it: one point at the origin whose bounds are
+	 * Builder Preview Seed Size, which is what a Builder Assembly gives an entry graph to fit to. Optional: a graph
+	 * without the pin is run with no input, and None feeds nothing.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category="DynMesh|Thumbnails", meta=(DisplayName="Builder Thumbnail Input Pin"))
+	FName BuilderThumbnailInputPin = TEXT("In");
+
+	/**
 	 * Size of the markers drawn for selected vertices and edges when DynMesh data or a Selector is inspected or debugged.
 	 * Markers are sized from the mesh's median edge length, so they stay smaller than the triangles they mark on any
 	 * mesh; this multiplies that size. 1 is the default; lower it for dense meshes, raise it to find a few elements.

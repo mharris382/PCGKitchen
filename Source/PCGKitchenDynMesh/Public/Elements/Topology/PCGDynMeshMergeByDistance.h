@@ -53,12 +53,12 @@ public:
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
 	virtual FLinearColor GetNodeTitleColor() const override { return PCGUtilsDynMeshNodeColor::Title; }
-	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
-	virtual bool OnlyExposePreconfiguredSettings() const override { return true; }
-	virtual bool GroupPreconfiguredSettings() const override { return false; }
+	/** One extra palette entry, for the Blender name. The modes are a setting, not entries of their own. */
+	virtual TArray<FText> GetNodeTitleAliases() const override;
+	/** The mode, so a graph shows which weld a node does. */
+	virtual FString GetAdditionalTitleInformation() const override;
 	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif
-	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo) override;
 
 	/**
 	 * By Distance welds near vertices. At First / At Last / At Center weld the groups on the Groups pin, which only

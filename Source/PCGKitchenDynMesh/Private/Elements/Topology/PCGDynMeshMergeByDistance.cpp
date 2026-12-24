@@ -23,14 +23,14 @@
 
 namespace PCGDynMeshMergePrivate
 {
-	static FText MergeModeTitle(EPCGDynMeshMergeMode Mode)
+	static FText MergeModeSubtitle(EPCGDynMeshMergeMode Mode)
 	{
 		switch (Mode)
 		{
-		case EPCGDynMeshMergeMode::AtFirst: return LOCTEXT("TitleFirst", "DynMesh | Merge at First");
-		case EPCGDynMeshMergeMode::AtLast: return LOCTEXT("TitleLast", "DynMesh | Merge at Last");
-		case EPCGDynMeshMergeMode::AtCenter: return LOCTEXT("TitleCenter", "DynMesh | Merge at Center");
-		default: return LOCTEXT("Title", "DynMesh | Merge by Distance");
+		case EPCGDynMeshMergeMode::AtFirst: return LOCTEXT("SubtitleFirst", "At First");
+		case EPCGDynMeshMergeMode::AtLast: return LOCTEXT("SubtitleLast", "At Last");
+		case EPCGDynMeshMergeMode::AtCenter: return LOCTEXT("SubtitleCenter", "At Center");
+		default: return LOCTEXT("SubtitleDistance", "By Distance");
 		}
 	}
 
@@ -48,31 +48,28 @@ namespace PCGDynMeshMergePrivate
 #if WITH_EDITOR
 FText UPCGDynMeshMergeByDistanceSettings::GetDefaultNodeTitle() const
 {
-	return PCGDynMeshMergePrivate::MergeModeTitle(Mode);
+	// "Merge Verts", not "Merge": DynMesh | Merge combines meshes.
+	return LOCTEXT("Title", "DynMesh | Merge Verts");
+}
+
+TArray<FText> UPCGDynMeshMergeByDistanceSettings::GetNodeTitleAliases() const
+{
+	return {LOCTEXT("TitleAlias", "DynMesh | Merge Verts By Distance")};
+}
+
+FString UPCGDynMeshMergeByDistanceSettings::GetAdditionalTitleInformation() const
+{
+	return PCGDynMeshMergePrivate::MergeModeSubtitle(Mode).ToString();
 }
 
 FText UPCGDynMeshMergeByDistanceSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("Tooltip",
-		"Welds vertices, like Blender's Merge. By Distance welds vertices within the mesh-local distance. At First, At "
+		"Welds vertices, like Blender's Merge (Merge Verts by Distance, at First, at Last, at Center), chosen by Mode. By Distance welds vertices within the mesh-local distance. At First, At "
 		"Last and At Center weld each group on the Groups pin into one vertex: a group is one point data whose points "
 		"name mesh vertices by vertex ID, in selection order. A DynMesh Selection or Selector restricts which vertices "
 		"may be welded. UVs, normals, colors and IDs are kept, and a weld the mesh cannot hold leaves the vertices "
 		"separate at the same position instead of opening a hole.");
-}
-
-TArray<FPCGPreConfiguredSettingsInfo> UPCGDynMeshMergeByDistanceSettings::GetPreconfiguredInfo() const
-{
-	return PCGUtilsPaletteSearch::WithClassKeywords(this, {
-		{static_cast<int32>(EPCGDynMeshMergeMode::ByDistance), PCGDynMeshMergePrivate::MergeModeTitle(EPCGDynMeshMergeMode::ByDistance),
-			LOCTEXT("ByDistanceTip", "Welds vertices closer than a distance.")},
-		{static_cast<int32>(EPCGDynMeshMergeMode::AtFirst), PCGDynMeshMergePrivate::MergeModeTitle(EPCGDynMeshMergeMode::AtFirst),
-			LOCTEXT("AtFirstTip", "Welds each group of vertices (one point data per group, on the Groups pin) into one vertex at the group's first vertex.")},
-		{static_cast<int32>(EPCGDynMeshMergeMode::AtLast), PCGDynMeshMergePrivate::MergeModeTitle(EPCGDynMeshMergeMode::AtLast),
-			LOCTEXT("AtLastTip", "Welds each group of vertices (one point data per group, on the Groups pin) into one vertex at the group's last vertex.")},
-		{static_cast<int32>(EPCGDynMeshMergeMode::AtCenter), PCGDynMeshMergePrivate::MergeModeTitle(EPCGDynMeshMergeMode::AtCenter),
-			LOCTEXT("AtCenterTip", "Welds each group of vertices (one point data per group, on the Groups pin) into one vertex at the group's average position.")},
-	});
 }
 
 EPCGChangeType UPCGDynMeshMergeByDistanceSettings::GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const
@@ -86,15 +83,6 @@ EPCGChangeType UPCGDynMeshMergeByDistanceSettings::GetChangeTypeForProperty(FPro
 	return ChangeType;
 }
 #endif
-
-void UPCGDynMeshMergeByDistanceSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
-{
-	const int32 Index = PreconfiguredInfo.PreconfiguredIndex;
-	if (Index >= static_cast<int32>(EPCGDynMeshMergeMode::ByDistance) && Index <= static_cast<int32>(EPCGDynMeshMergeMode::AtCenter))
-	{
-		Mode = static_cast<EPCGDynMeshMergeMode>(Index);
-	}
-}
 
 TArray<FPCGPinProperties> UPCGDynMeshMergeByDistanceSettings::InputPinProperties() const
 {

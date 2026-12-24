@@ -157,6 +157,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Cutter", AdvancedDisplay, meta=(PCG_Overridable))
 	bool bSelfUnionInput = true;
 
+	/**
+	 * Keep the finished cutter for this editor session and use it again while nothing that shapes it has changed: every
+	 * setting of this node, every path (its points with their attributes, or its spline), the order of the paths and the
+	 * PCG actor's transform. Regenerating, or editing a node after this one, then skips building and self-unioning the
+	 * cutter, which is most of this node's time. A path that changes anywhere, even a point in the middle, builds it again.
+	 *
+	 * Kept in the DynMesh result cache, under its memory limit: pcgutils.DynMeshResultCache.MaxMegabytes, Clear and
+	 * LogStats; pcgutils.DynMeshResultCache.Enabled 0 turns it off everywhere. Editor only. Not overridable: it describes how
+	 * the node runs, not data a graph should drive.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Optimizations", AdvancedDisplay, meta=(DisplayName="Cache Cutter"))
+	bool bCacheCutter = false;
+
 	/** Split a fractured piece into separate bones when the cut leaves it in disconnected parts. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Split Islands", meta=(PCG_Overridable))
 	bool bSplitIslands = true;

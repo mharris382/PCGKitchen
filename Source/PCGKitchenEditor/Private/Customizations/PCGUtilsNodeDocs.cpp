@@ -51,6 +51,7 @@ namespace PCGUtilsNodeDocs
 			static const TMap<FName, FString> Pages = {
 				{TEXT("PCGDynMeshDisplaceSettings"), TEXT("PCGUtilsDynMesh/Displace.md")},
 				{TEXT("PCGDynMeshOffsetSurfaceSettings"), TEXT("PCGUtilsDynMesh/OffsetSurface.md")},
+				{TEXT("PCGDynMeshShrinkwrapSettings"), TEXT("PCGUtilsDynMesh/Shrinkwrap.md")},
 				{TEXT("PCGDynMeshRefitBuilderSettings"), TEXT("PCGUtilsDynMesh/BuilderRefitting.md")},
 				{TEXT("PCGDynMeshRepairMeshSettings"), TEXT("Mesh Repair.md")},
 				{TEXT("PCGUtilsBitPackAttributesSettings"), TEXT("PCGUtils/BitPackAttributes.md")},

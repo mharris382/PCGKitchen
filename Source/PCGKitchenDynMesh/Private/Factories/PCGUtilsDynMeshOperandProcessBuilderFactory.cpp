@@ -59,6 +59,8 @@ namespace
 			OperandContext.FittingTransform = Frame;
 			// An empty primary has no box; the operand then fits what the primary itself was given.
 			OperandContext.FittingBounds = FrameBounds.IsValid ? FrameBounds : BuildContext.GetFittingBounds();
+			// Only the parts of the operand's fitting the node applies. A mask the primary was given is not the operand's.
+			OperandContext.FittingMask = Source->OperandFitting.AppliesEverything() ? nullptr : &Source->OperandFitting;
 			// With no seed the operand is a finished mesh that is placed. On a seed it is evaluated the way this one is:
 			// placed, or (Rerun Builder Chain) rebuilt with its first shape fitted to the primary.
 			const FPCGUtilsDynMeshBuilderOperation* OperandOperation = BuildContext.IsAuthored() ? GetPlacedOperand() : Operand.Get();
@@ -156,6 +158,7 @@ void UPCGUtilsDynMeshOperandProcessBuilderFactoryData::AddToCrc(FArchiveCrc32& A
 		uint32 OperandCrc = OperandBuilder ? OperandBuilder->GetOrComputeCrc(true).GetValue() : 0;
 		uint32 ConfigCrc = OperationConfigCrc;
 		Ar << PrimaryCrc << OperandCrc << ConfigCrc;
+		OperandFitting.AddToCrc(Ar);
 		if (bContinuesFold)
 		{
 			// Only added when set, so existing identities do not change.

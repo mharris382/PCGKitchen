@@ -1,6 +1,7 @@
 #include "Elements/PCGGetPathData.h"
 
 #include "Modifiers/PCGUtilsModifierStack.h"
+#include "Paths/PCGUtilsPathWriter.h"
 #include "PCGUtilsComponentHelpers.h"
 #include "PCGUtilsHelpers.h"
 #include "Algo/Transform.h"
@@ -138,104 +139,38 @@ void FPCGGetPathElement::ProcessActor(
 			}
 			else if (GetSettings->OutputMode == EPCGPathDataOutputMode::SplineData)
 			{
-				UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 				const USplineComponent* SplineComponent = PathIndex == INDEX_NONE ? Cast<USplineComponent>(Provider) : nullptr;
 				if (SplineComponent)
 				{
 					// Preserve the source component's exact control points, tangents, rotations, scales and transform.
+					UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
 					bIsClosed = SplineComponent->IsClosedLoop();
 					SplineData->Initialize(SplineComponent);
+					ProducedData = SplineData;
 				}
 				else
 				{
-					if (ProviderPoints.IsEmpty()) return;
-
-					TArray<FSplinePoint> SplinePoints;
-					SplinePoints.Reserve(ProviderPoints.Num());
-					for (int32 Index = 0; Index < ProviderPoints.Num(); ++Index)
-					{
-						const FPCGPathPoint& PathPoint = ProviderPoints[Index];
-						const bool bHasTangents = !PathPoint.ArriveTangent.IsNearlyZero()
-							|| !PathPoint.LeaveTangent.IsNearlyZero();
-						const ESplinePointType::Type PointType = bIsLinearPath
-							? ESplinePointType::Linear
-							: (bHasTangents ? ESplinePointType::CurveCustomTangent : ESplinePointType::Curve);
-						SplinePoints.Emplace(
-							static_cast<float>(Index), PathPoint.Transform.GetLocation(),
-							PathPoint.ArriveTangent, PathPoint.LeaveTangent,
-							PathPoint.Transform.Rotator(), PathPoint.Transform.GetScale3D(), PointType);
-					}
-					SplineData->Initialize(SplinePoints, bIsClosed,
-						bIsLocalSpace ? LocalToWorld : FTransform::Identity);
+					// The shared path writer: the same code Path | Create uses for a Path Shape.
+					ProducedData = PCGUtilsPathWriter::CreatePathData(Context, ProviderPoints, /*bSpline=*/true, bIsLinearPath, bIsClosed,
+						bIsLocalSpace ? &LocalToWorld : nullptr, NAME_None, NAME_None);
+					if (!ProducedData) return;
 				}
-				ProducedData = SplineData;
-				Metadata = SplineData->MutableMetadata();
+				Metadata = ProducedData->MutableMetadata();
 			}
 			else
 			{
-				if (ProviderPoints.IsEmpty()) return;
-				if (bIsLocalSpace)
-				{
-					for (FPCGPathPoint& Point : ProviderPoints)
-					{
-						Point.Transform = Point.Transform * LocalToWorld;
-						Point.ArriveTangent = LocalToWorld.TransformVector(Point.ArriveTangent);
-						Point.LeaveTangent = LocalToWorld.TransformVector(Point.LeaveTangent);
-					}
-				}
-				UPCGPointArrayData* PointData = UPCGUtilsHelpers::CreatePointArrayDataFromPathPoints(Context, ProviderPoints);
-				if (!PointData) return;
-				ProducedData = PointData;
-				Metadata = PointData->MutableMetadata();
-				FPCGUtilsModifierHelpers::CopyDataDomain(ModifiedSpline, PointData);
-
-				if (Metadata && !bIsLinearPath)
-				{
-					FPCGMetadataDomain* ElementsDomain = Metadata->GetMetadataDomain(PCGMetadataDomainID::Elements);
-					FPCGMetadataAttribute<FVector>* ArriveTangentAttribute = ElementsDomain
-						? ElementsDomain->FindOrCreateAttribute<FVector>(FName("ArriveTangent"), FVector::ZeroVector, true, true)
-						: nullptr;
-					FPCGMetadataAttribute<FVector>* LeaveTangentAttribute = ElementsDomain
-						? ElementsDomain->FindOrCreateAttribute<FVector>(FName("LeaveTangent"), FVector::ZeroVector, true, true)
-						: nullptr;
-					auto MetadataEntries = PointData->GetMetadataEntryValueRange();
-					for (int32 Index = 0; Index < ProviderPoints.Num(); ++Index)
-					{
-						ElementsDomain->InitializeOnSet(MetadataEntries[Index]);
-						if (ArriveTangentAttribute) ArriveTangentAttribute->SetValue(MetadataEntries[Index], ProviderPoints[Index].ArriveTangent);
-						if (LeaveTangentAttribute) LeaveTangentAttribute->SetValue(MetadataEntries[Index], ProviderPoints[Index].LeaveTangent);
-					}
-				}
+				ProducedData = PCGUtilsPathWriter::CreatePathData(Context, ProviderPoints, /*bSpline=*/false, bIsLinearPath, bIsClosed,
+					bIsLocalSpace ? &LocalToWorld : nullptr, FName("ArriveTangent"), FName("LeaveTangent"));
+				if (!ProducedData) return;
+				Metadata = ProducedData->MutableMetadata();
+				FPCGUtilsModifierHelpers::CopyDataDomain(ModifiedSpline, ProducedData);
 			}
 
 			if (Metadata)
 			{
-				if (FPCGMetadataAttribute<bool>* IsClosedAttribute = Metadata->FindOrCreateAttribute<bool>(
-					FPCGAttributeIdentifier(FName("IsClosed"), PCGMetadataDomainID::Data),
-					bIsClosed, false, false, true))
-				{
-					IsClosedAttribute->SetValue(PCGInvalidEntryKey, bIsClosed);
-				}
-
-				if (PathIndex != INDEX_NONE)
-				{
-					if (GetSettings->bOutputPathIndex && !GetSettings->PathIndexAttributeName.IsNone())
-					{
-						if (FPCGMetadataAttribute<int32>* Attribute = Metadata->FindOrCreateAttribute<int32>(
-							FPCGAttributeIdentifier(GetSettings->PathIndexAttributeName, PCGMetadataDomainID::Data), PathIndex, false, true, true))
-						{
-							Attribute->SetValue(PCGInvalidEntryKey, PathIndex);
-						}
-					}
-					if (GetSettings->bOutputIsHole && !GetSettings->IsHoleAttributeName.IsNone())
-					{
-						if (FPCGMetadataAttribute<bool>* Attribute = Metadata->FindOrCreateAttribute<bool>(
-							FPCGAttributeIdentifier(GetSettings->IsHoleAttributeName, PCGMetadataDomainID::Data), bIsHole, false, true, true))
-						{
-							Attribute->SetValue(PCGInvalidEntryKey, bIsHole);
-						}
-					}
-				}
+				PCGUtilsPathWriter::WriteTopology(Metadata, bIsClosed, FName("IsClosed"), PathIndex,
+					GetSettings->bOutputPathIndex ? GetSettings->PathIndexAttributeName : NAME_None,
+					bIsHole, GetSettings->bOutputIsHole ? GetSettings->IsHoleAttributeName : NAME_None);
 
 				if (SceneComponent)
 				{

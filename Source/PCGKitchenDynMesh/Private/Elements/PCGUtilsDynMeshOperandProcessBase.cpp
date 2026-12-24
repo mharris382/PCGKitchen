@@ -9,6 +9,7 @@
 #include "PCGEdge.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
+#include "PCGUtilsCustomVersion.h"
 #include "Serialization/ArchiveCrc32.h"
 #include "Settings/PCGUtilsSettings.h"
 #include "Utils/PCGLogErrors.h"
@@ -82,6 +83,21 @@ FPCGDataTypeIdentifier UPCGUtilsDynMeshOperandProcessBaseSettings::GetOperandPro
 	Resolving.Remove(this);
 	// In a stale mixed graph, prefer concrete meshes; UpdatePins removes incompatible Builder edges.
 	return bMesh ? MeshType : (bBuilder ? BuilderType : AllTypes);
+}
+
+void UPCGUtilsDynMeshOperandProcessBaseSettings::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FPCGUtilsCustomVersion::GUID);
+	// Fitting became opt-in. A node saved before then fitted every part of InB to InA and never wrote the new setting, so
+	// that is put back before the saved properties are read. Only for real loads of saved data: duplication and undo
+	// carry current values.
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
+		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&
+		Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::OperandFittingOptIn)
+	{
+		OperandFitting = FPCGUtilsOptionalFittingSettings::MakeAll();
+	}
+	Super::Serialize(Ar);
 }
 
 FPCGDataTypeIdentifier UPCGUtilsDynMeshOperandProcessBaseSettings::GetCurrentPinTypesID(const UPCGPin* InPin) const
@@ -293,6 +309,7 @@ bool FPCGUtilsDynMeshOperandProcessBaseElement::ExecuteInternal(FPCGContext* Con
 				Builder->Operation = Operation;
 				Builder->OperationConfigCrc = ConfigAr.GetCrc();
 				Builder->bContinuesFold = Step > 0;
+				Builder->OperandFitting = Settings->OperandFitting;
 				Builder->InheritDataDomain();
 				Builder->AddDataDependency(Builder->PrimaryBuilder);
 				Builder->AddDataDependency(Builder->OperandBuilder);

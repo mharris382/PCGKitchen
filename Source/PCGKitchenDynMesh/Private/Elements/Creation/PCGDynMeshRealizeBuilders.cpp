@@ -13,6 +13,13 @@
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "Factories/PCGUtilsDynMeshBuilderFactory.h"
 #include "Factories/PCGUtilsDynMeshFactories.h"
+#include "Factories/PCGUtilsStoredBuilder.h"
+#include "Data/PCGPointArrayData.h"
+#include "Metadata/Accessors/IPCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
+#include "Metadata/PCGAttributePropertySelector.h"
+#include "Metadata/PCGMetadataAttributeTraits.h"
 #include "GameFramework/Actor.h"
 #include "GeometryScript/MeshBasicEditFunctions.h"
 #include "Metadata/PCGMetadata.h"
@@ -88,6 +95,20 @@ namespace
 	}
 }
 
+namespace PCGUtilsDynMeshBuilderRealizationImpl
+{
+	bool RealizeFactories(
+		FPCGContext* Context,
+		TConstArrayView<TObjectPtr<const UPCGUtilsDynMeshBuilderFactoryData>> Factories,
+		bool bConvertSeedsToLocalSpace,
+		EPCGUtilsDynMeshBuilderOutputMode OutputMode,
+		const FText& NodeNameForMessages,
+		const PCGUtilsDynMeshBuilderRealization::FSeedBuilderFilter& SeedBuilderFilter,
+		EPCGUtilsDynMeshSeedScaleHandling SeedScale,
+		bool bRerunBuilderChain,
+		bool bReportUnselectedSeeds);
+}
+
 bool PCGUtilsDynMeshBuilderRealization::Realize(
 	FPCGContext* Context,
 	bool bConvertSeedsToLocalSpace,
@@ -104,7 +125,164 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 	{
 		return true;
 	}
+	return PCGUtilsDynMeshBuilderRealizationImpl::RealizeFactories(Context, Factories, bConvertSeedsToLocalSpace, OutputMode,
+		NodeNameForMessages, SeedBuilderFilter, SeedScale, bRerunBuilderChain, /*bReportUnselectedSeeds=*/true);
+}
 
+bool PCGUtilsDynMeshBuilderRealization::RealizeBuildersOnPoints(
+	FPCGContext* Context,
+	bool bConvertSeedsToLocalSpace,
+	EPCGUtilsDynMeshBuilderOutputMode OutputMode,
+	const FText& NodeNameForMessages,
+	FName BuilderAttributeName,
+	EPCGUtilsDynMeshSeedScaleHandling SeedScale,
+	bool bRerunBuilderChain)
+{
+	if (BuilderAttributeName.IsNone())
+	{
+		PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("BuilderAttributeNone",
+			"{0}: Builder Attribute Name is None. It is required in Builder On Points mode: give the name of the points' Builder path (Builder by default)."),
+			NodeNameForMessages), Context);
+		return true;
+	}
+
+	// Each seed data's Builder per point (null: none), and the Builders in the order first met.
+	TMap<const UPCGBasePointData*, TArray<const UPCGUtilsDynMeshBuilderFactoryData*>> BuilderPerPoint;
+	TArray<TObjectPtr<const UPCGUtilsDynMeshBuilderFactoryData>> Factories;
+	TMap<FSoftObjectPath, const UPCGUtilsDynMeshBuilderFactoryData*> Resolved;
+
+	int32 InputIndex = -1;
+	for (const FPCGTaggedData& SeedInput : Context->InputData.GetInputsByPin(PCGDynMeshRealizeBuildersConstants::SeedsPin))
+	{
+		++InputIndex;
+		const UPCGBasePointData* Points = Cast<const UPCGBasePointData>(SeedInput.Data);
+		if (!Points || BuilderPerPoint.Contains(Points))
+		{
+			// Not points: Realize warns. The same data twice: already read.
+			continue;
+		}
+		TArray<const UPCGUtilsDynMeshBuilderFactoryData*>& PerPoint = BuilderPerPoint.Add(Points);
+		PerPoint.Init(nullptr, Points->GetNumPoints());
+		if (Points->GetNumPoints() == 0)
+		{
+			continue;
+		}
+
+		const FPCGAttributePropertyInputSelector Selector =
+			FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyInputSelector>(BuilderAttributeName);
+		const TUniquePtr<const IPCGAttributeAccessor> Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Points, Selector, /*bQuiet=*/true);
+		const TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Points, Selector);
+		if (!Accessor || !Keys)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("NoBuilderAttribute",
+				"{0}: Seeds input {1} has no attribute '{2}' (Builder Attribute Name), so none of its points was built. Make the points "
+				"with a grammar node whose Forward Attributes From Modules Info is on, fed by Builder | To Module Info."),
+				NodeNameForMessages, FText::AsNumber(InputIndex), FText::FromName(BuilderAttributeName)), Context);
+			continue;
+		}
+		TArray<FSoftObjectPath> Paths;
+		Paths.SetNum(Points->GetNumPoints());
+		if (!Accessor->GetRange<FSoftObjectPath>(Paths, 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("BuilderAttributeType",
+				"{0}: Seeds input {1}: attribute '{2}' is a {3}; it must be a Soft Object Path or a String."),
+				NodeNameForMessages, FText::AsNumber(InputIndex), FText::FromName(BuilderAttributeName),
+				FText::FromString(PCG::Private::GetTypeName(Accessor->GetUnderlyingType()))), Context);
+			continue;
+		}
+
+		TArray<int32> WithoutBuilder;
+		int32 UnresolvedCount = 0;
+		int32 FirstUnresolved = INDEX_NONE;
+		for (int32 PointIndex = 0; PointIndex < Paths.Num(); ++PointIndex)
+		{
+			const FSoftObjectPath& Path = Paths[PointIndex];
+			if (Path.IsNull())
+			{
+				WithoutBuilder.Add(PointIndex);
+				continue;
+			}
+			const UPCGUtilsDynMeshBuilderFactoryData* Builder = nullptr;
+			if (const UPCGUtilsDynMeshBuilderFactoryData* const* Found = Resolved.Find(Path))
+			{
+				Builder = *Found;
+			}
+			else
+			{
+				Builder = PCGUtilsStoredBuilder::Resolve(Path);
+				Resolved.Add(Path, Builder);
+				if (Builder)
+				{
+					Factories.Add(Builder);
+				}
+			}
+			if (!Builder)
+			{
+				if (UnresolvedCount++ == 0)
+				{
+					FirstUnresolved = PointIndex;
+				}
+				continue;
+			}
+			PerPoint[PointIndex] = Builder;
+		}
+		if (UnresolvedCount > 0)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("UnresolvedBuilders",
+				"{0}: Seeds input {1}: {2} points have a '{3}' path that names no loaded Builder (the first is point {4}, '{5}'), and were not built. "
+				"A stored Builder lives only until the PCG component that stored it generates again."),
+				NodeNameForMessages, FText::AsNumber(InputIndex), FText::AsNumber(UnresolvedCount), FText::FromName(BuilderAttributeName),
+				FText::AsNumber(FirstUnresolved), FText::FromString(Paths[FirstUnresolved].ToString())), Context);
+		}
+
+		if (!WithoutBuilder.IsEmpty())
+		{
+			// The points as they came in, attributes and tags included, only fewer.
+			UPCGPointArrayData* Remaining = FPCGContext::NewObject_AnyThread<UPCGPointArrayData>(Context);
+			FPCGInitializeFromDataParams Params(Points);
+			Params.bInheritSpatialData = false;
+			Remaining->InitializeFromDataWithParams(Params);
+			Remaining->SetNumPoints(WithoutBuilder.Num());
+			Remaining->AllocateProperties(Points->GetAllocatedProperties());
+			TArray<int32> WriteIndices;
+			WriteIndices.SetNum(WithoutBuilder.Num());
+			for (int32 Index = 0; Index < WriteIndices.Num(); ++Index)
+			{
+				WriteIndices[Index] = Index;
+			}
+			Points->CopyPointsTo(Remaining, WithoutBuilder, WriteIndices);
+			FPCGTaggedData& Output = Context->OutputData.TaggedData.Add_GetRef(SeedInput);
+			Output.Data = Remaining;
+			Output.Pin = PCGDynMeshRealizeBuildersConstants::NoBuilderPin;
+		}
+	}
+
+	if (Factories.IsEmpty())
+	{
+		// Every point went to No Builder, or was reported above.
+		return true;
+	}
+
+	const auto PointsBuilder = [&BuilderPerPoint](const FPCGUtilsDynMeshBuildContext& Seed, const UPCGUtilsDynMeshBuilderFactoryData& Builder)
+	{
+		const TArray<const UPCGUtilsDynMeshBuilderFactoryData*>* PerPoint = BuilderPerPoint.Find(Seed.SeedData);
+		return PerPoint && PerPoint->IsValidIndex(Seed.SeedIndex) && (*PerPoint)[Seed.SeedIndex] == &Builder;
+	};
+	return PCGUtilsDynMeshBuilderRealizationImpl::RealizeFactories(Context, Factories, bConvertSeedsToLocalSpace, OutputMode,
+		NodeNameForMessages, PointsBuilder, SeedScale, bRerunBuilderChain, /*bReportUnselectedSeeds=*/false);
+}
+
+bool PCGUtilsDynMeshBuilderRealizationImpl::RealizeFactories(
+	FPCGContext* Context,
+	TConstArrayView<TObjectPtr<const UPCGUtilsDynMeshBuilderFactoryData>> Factories,
+	bool bConvertSeedsToLocalSpace,
+	EPCGUtilsDynMeshBuilderOutputMode OutputMode,
+	const FText& NodeNameForMessages,
+	const PCGUtilsDynMeshBuilderRealization::FSeedBuilderFilter& SeedBuilderFilter,
+	EPCGUtilsDynMeshSeedScaleHandling SeedScale,
+	bool bRerunBuilderChain,
+	bool bReportUnselectedSeeds)
+{
 	// This is the materialization point: every connected Builder expression is evaluated here, once per seed.
 	// Nothing upstream of this node has touched geometry.
 	TArray<TSharedPtr<FPCGUtilsDynMeshBuilderOperation>> Operations;
@@ -223,7 +401,7 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 			BuildContext.Context = Context;
 			FTransform PointTransform = TransformRange[PointIndex];
 			FBox PointBounds(BoundsMinRange[PointIndex], BoundsMaxRange[PointIndex]);
-			if (SeedScale == EPCGUtilsDynMeshSeedScaleHandling::ApplyToBounds)
+			if (SeedScale == EPCGUtilsDynMeshSeedScaleHandling::ApplyToBounds || SeedScale == EPCGUtilsDynMeshSeedScaleHandling::BoundsOnly)
 			{
 				// The point's own scale, before any conversion to the actor's space, exactly as an Apply Scale To Bounds
 				// node in front of this one would do it. Built from both corners so a negative scale keeps a valid box.
@@ -232,8 +410,12 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 				const FVector ScaledB = PointBounds.Max * Scale;
 				PointBounds = FBox(ScaledA.ComponentMin(ScaledB), ScaledA.ComponentMax(ScaledB));
 				PointTransform.SetScale3D(FVector::OneVector);
-				// Only a fitted axis reads the bounds' size, so the scale also travels on its own for the others.
-				BuildContext.UnfittedSeedScale = Scale.GetAbs();
+				// Only a fitted axis reads the bounds' size, so the scale also travels on its own for the others. Bounds Only:
+				// the others keep their authored size.
+				if (SeedScale == EPCGUtilsDynMeshSeedScaleHandling::ApplyToBounds)
+				{
+					BuildContext.UnfittedSeedScale = Scale.GetAbs();
+				}
 			}
 			BuildContext.SeedTransform = bConvertSeedsToLocalSpace
 				? PointTransform.GetRelativeTransform(ActorTransform)
@@ -316,7 +498,7 @@ bool PCGUtilsDynMeshBuilderRealization::Realize(
 		PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("NoSeeds",
 			"{0} received no seed points."), NodeNameForMessages), Context);
 	}
-	else if (UnselectedSeedCount > 0)
+	else if (UnselectedSeedCount > 0 && bReportUnselectedSeeds)
 	{
 		PCGLog::LogWarningOnGraph(FText::Format(LOCTEXT("UnselectedSeeds",
 			"{0} matched no Builder to {1} of its {2} seed points, which produced no output."),
@@ -542,6 +724,17 @@ EPCGChangeType UPCGDynMeshRealizeBuildersSettings::GetChangeTypeForProperty(cons
 	return ChangeType;
 }
 
+void UPCGDynMeshRealizeBuildersSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UPCGDynMeshRealizeBuildersSettings, Mode) &&
+		Mode == EPCGUtilsDynMeshRealizeBuildersMode::BuilderOnPoints && SeedScale == EPCGUtilsDynMeshSeedScaleHandling::ApplyToBounds)
+	{
+		// A grammar gives a stretched module its smallest box and a scale; a part that does not fill must keep its length.
+		SeedScale = EPCGUtilsDynMeshSeedScaleHandling::BoundsOnly;
+	}
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
 FText UPCGDynMeshRealizeBuildersSettings::GetNodeTooltipText() const
 {
 	return LOCTEXT("NodeTooltip",
@@ -550,7 +743,9 @@ FText UPCGDynMeshRealizeBuildersSettings::GetNodeTooltipText() const
 		"Several Builders on the pin compose one shape per seed; Output Mode decides how the results are "
 		"split across output data. Mode No Seeds needs no points: each Builder becomes a DynMesh as authored, "
 		"its origin at the actor (Actor Local) or the world origin (World). Output Builder gives each result as "
-		"a Builder instead of a DynMesh, so the copies can be copied again or used in a larger Builder chain.");
+		"a Builder instead of a DynMesh, so the copies can be copied again or used in a larger Builder chain. Mode Builder On "
+		"Points has no Builders pin: each point names its own Builder (a path from Builder | To Module Info, carried by a grammar "
+		"node), and points with none come out on the No Builder pin.");
 }
 #endif
 
@@ -582,6 +777,10 @@ FString UPCGDynMeshRealizeBuildersSettings::GetAdditionalTitleInformation() cons
 	{
 		Info = Space == EPCGUtilsDynMeshBuilderSpace::World ? TEXT("No Seeds, World") : TEXT("No Seeds");
 	}
+	else if (Mode == EPCGUtilsDynMeshRealizeBuildersMode::BuilderOnPoints)
+	{
+		Info = TEXT("On Points");
+	}
 	if (Output == EPCGUtilsDynMeshCopyBuildersOutput::Builder)
 	{
 		Info += Info.IsEmpty() ? TEXT("To Builder") : TEXT(", To Builder");
@@ -597,6 +796,11 @@ TArray<FPCGPinProperties> UPCGDynMeshRealizeBuildersSettings::InputPinProperties
 		Pins.Emplace_GetRef(PCGDynMeshRealizeBuildersConstants::SeedsPin,
 			EPCGDataType::Point, true, true).SetRequiredPin();
 	}
+	if (Mode == EPCGUtilsDynMeshRealizeBuildersMode::BuilderOnPoints)
+	{
+		// Each point names its own Builder.
+		return Pins;
+	}
 	// Multiple connections: every Builder on this pin is evaluated for every seed and appended, which is
 	// how a compound shape (column, frame, window) is expressed.
 	Pins.Emplace_GetRef(
@@ -607,16 +811,31 @@ TArray<FPCGPinProperties> UPCGDynMeshRealizeBuildersSettings::InputPinProperties
 
 TArray<FPCGPinProperties> UPCGDynMeshRealizeBuildersSettings::OutputPinProperties() const
 {
+	TArray<FPCGPinProperties> Pins;
 	if (Output == EPCGUtilsDynMeshCopyBuildersOutput::Builder)
 	{
-		return {FPCGPinProperties(PCGPinConstants::DefaultOutputLabel, FPCGUtilsDynMeshBuilderFactoryDataTypeInfo::AsId(), true, true)};
+		Pins.Emplace(PCGPinConstants::DefaultOutputLabel, FPCGUtilsDynMeshBuilderFactoryDataTypeInfo::AsId(), true, true);
 	}
-	return {FPCGPinProperties(PCGPinConstants::DefaultOutputLabel, EPCGDataType::DynamicMesh, true, true)};
+	else
+	{
+		Pins.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::DynamicMesh, true, true);
+	}
+	if (Mode == EPCGUtilsDynMeshRealizeBuildersMode::BuilderOnPoints)
+	{
+		Pins.Emplace(PCGDynMeshRealizeBuildersConstants::NoBuilderPin, EPCGDataType::Point, true, true);
+	}
+	return Pins;
 }
 
 FPCGElementPtr UPCGDynMeshRealizeBuildersSettings::CreateElement() const
 {
 	return MakeShared<FPCGDynMeshRealizeBuildersElement>();
+}
+
+bool FPCGDynMeshRealizeBuildersElement::IsCacheable(const UPCGSettings* InSettings) const
+{
+	const UPCGDynMeshRealizeBuildersSettings* Settings = Cast<UPCGDynMeshRealizeBuildersSettings>(InSettings);
+	return !Settings || Settings->Mode != EPCGUtilsDynMeshRealizeBuildersMode::BuilderOnPoints;
 }
 
 bool FPCGDynMeshRealizeBuildersElement::ExecuteInternal(FPCGContext* Context) const
@@ -633,6 +852,12 @@ bool FPCGDynMeshRealizeBuildersElement::ExecuteInternal(FPCGContext* Context) co
 		PCGUtilsDynMeshBuilderRealization::RealizeWithoutSeeds(
 			Context, Settings->Space, Settings->OutputMode, LOCTEXT("NodeNameNoSeeds", "Copy Builders"));
 	}
+	else if (Settings->Mode == EPCGUtilsDynMeshRealizeBuildersMode::BuilderOnPoints)
+	{
+		PCGUtilsDynMeshBuilderRealization::RealizeBuildersOnPoints(
+			Context, Settings->bConvertWorldToLocal, Settings->OutputMode, LOCTEXT("NodeNameOnPoints", "Copy Builders"),
+			Settings->BuilderAttributeName, Settings->SeedScale, Settings->bRerunBuilderChain);
+	}
 	else
 	{
 		PCGUtilsDynMeshBuilderRealization::Realize(
@@ -648,6 +873,12 @@ bool FPCGDynMeshRealizeBuildersElement::ExecuteInternal(FPCGContext* Context) co
 		Context->OutputData.TaggedData.Reset();
 		for (int32 Index = 0; Index < Meshes.Num(); ++Index)
 		{
+			if (Meshes[Index].Pin != PCGPinConstants::DefaultOutputLabel)
+			{
+				// The No Builder points.
+				Context->OutputData.TaggedData.Add(Meshes[Index]);
+				continue;
+			}
 			UPCGPrimitiveBuilderFactoryData* Builder = PCGUtilsDynMeshSourceBuilder::Make(
 				Context, Cast<const UPCGDynamicMeshData>(Meshes[Index].Data), FPCGUtilsFittingDetails());
 			if (!Builder)

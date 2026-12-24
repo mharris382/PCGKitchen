@@ -24,6 +24,7 @@ public:
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("GetMarkerData")); }
 	virtual FText GetDefaultNodeTitle() const override;
 	virtual FText GetNodeTooltipText() const override;
+	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 	
 	//virtual bool DisplayModeSettings() const override { return false; }
 #endif
@@ -41,6 +42,17 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (ShowOnlyInnerProperties))
 	FGetComponentDataSettings ComponentSettings;
+
+	/**
+	 * One extra output pin per name. A marker whose Marker Name equals a name in this list goes out on that pin; every
+	 * other marker, an unnamed one included, goes out on Out. Names are matched exactly. An empty name, a repeated name
+	 * and "Out" add no pin. Not overridable: a graph cannot add or remove pins while it runs.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Output", meta = (DisplayName = "Marker Name Pins"))
+	TArray<FName> MarkerNamePins;
+
+	/** The pins Marker Name Pins adds, in list order: no empty name, no repeat, not Out. */
+	TArray<FName> GetMarkerNamePinLabels() const;
 
 protected:
 #if WITH_EDITOR

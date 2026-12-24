@@ -50,6 +50,12 @@ public:
 	virtual FArchive& operator<<(FName& Name) override;
 	virtual FArchive& operator<<(UObject*& Object) override;
 	virtual FString GetArchiveName() const override { return TEXT("FPCGUtilsDynMeshHasher"); }
+	/**
+	 * Transient properties are not content: nothing saves them, so no one authored them. The one that matters is
+	 * UPCGData::UID, which every settings object carries (settings are PCG data) and which differs between two otherwise
+	 * identical objects, such as the copy PCG makes of a node's settings to apply overrides.
+	 */
+	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
 	//~End FArchive interface
 	using FArchiveCrc32::operator<<;
 

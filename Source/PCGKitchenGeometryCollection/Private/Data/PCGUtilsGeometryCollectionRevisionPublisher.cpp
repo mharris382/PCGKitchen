@@ -198,7 +198,9 @@ namespace PCGUtilsGeometryCollectionRevisionPublisher
 		const FPCGUtilsGeometryCollectionMutationResult& InMutation,
 		const FPCGUtilsGeometryCollectionPublishOptions& InOptions)
 	{
-		const int32 NumGeometryRemoved = Normalize(*InCollection, InMutation, InOptions);
+		const int32 NumGeometryRemoved = InOptions.AlreadyNormalizedGeometryRemoved != INDEX_NONE
+			? InOptions.AlreadyNormalizedGeometryRemoved
+			: Normalize(*InCollection, InMutation, InOptions);
 		LogNormalization(*InCollection, NumGeometryRemoved, TEXT("Publish"));
 
 		UPCGGeometryCollectionData* OutputData =

@@ -71,8 +71,8 @@ namespace
 				return false;
 			}
 			FTransform Placement;
-			Fitting.ComputeLocalTransform(BuildContext.GetFittingTransform(), BuildContext.GetFittingBounds(), ShapeBounds, Placement,
-				BuildContext.UnfittedSeedScale);
+			BuildContext.ResolveFitting(Fitting).ComputeLocalTransform(BuildContext.GetFittingTransform(), BuildContext.GetFittingBounds(),
+				ShapeBounds, Placement, BuildContext.UnfittedSeedScale);
 
 			UE::Geometry::FDynamicMesh3 Mesh(*Finished.MeshData->GetDynamicMesh()->GetMeshPtr());
 			MeshTransforms::ApplyTransform(Mesh, UE::Geometry::FTransformSRT3d(Placement), /*bReverseOrientationIfNeeded=*/true);

@@ -5,6 +5,7 @@
 #include "Factories/PCGUtilsDynMeshFactoryProvider.h"
 #include "PCGUtilsSettingsCategories.h"
 #include "Details/PCGUtilsFittingDetails.h"
+#include "Types/PCGUtilsBuilderFittingSettings.h"
 #include "PCGDynMeshRefitBuilder.generated.h"
 
 /**
@@ -43,6 +44,15 @@ class PCGKITCHENDYNMESH_API UPCGDynMeshRefitBuilderData : public UPCGUtilsDynMes
 	UPROPERTY() bool bOverridePaddingMax = true;
 	/** Moves the result from its own Builder frame onto the fitting frame before fitting (the pre-2026-12-11 Refit). */
 	UPROPERTY() bool bAlignToTargetFrame = true;
+	/**
+	 * Padding changes made by the node (2026-12-23). While one is off, bOverridePaddingMin/Max with Fitting's padding still
+	 * apply, as a Set of every axis, so data built directly in C++ keeps its meaning.
+	 */
+	UPROPERTY() FPCGUtilsPaddingOverride PaddingMinOverride;
+	UPROPERTY() FPCGUtilsPaddingOverride PaddingMaxOverride;
+
+	/** The padding change at one corner: PaddingMinOverride / PaddingMaxOverride, or the legacy Set when that is off. */
+	FPCGUtilsPaddingOverride GetPaddingOverride(bool bMax) const;
 
 	/** The source's fitting with only the overridden settings replaced. None for Retarget and the legacy Refit options. */
 	virtual bool GetCarriedFitting(FPCGUtilsFittingDetails &OutFitting) const override;
@@ -109,54 +119,33 @@ class PCGKITCHENDYNMESH_API UPCGDynMeshRefitBuilderSettings : public UPCGUtilsDy
 	UPROPERTY()
 	bool bLegacyTargetPin = false;
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting",
-	          meta = (PCG_Overridable, InlineEditConditionToggle))
+	/**
+	 * What this node changes about the fitting the finished Builder is placed with: Scale To Fit and Justification when
+	 * their ticks are on, and each corner's padding by its own operation and axes. Nothing is changed by default. Values
+	 * wired to these settings' override pins apply only while their tick is on.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting", meta = (PCG_Overridable, ShowOnlyInnerProperties))
+	FPCGUtilsRefitSettings RefitSettings;
+
+	/**
+	 * The settings as saved before Refit Settings (2026-12-23). Not shown and not overridable: loading an older node copies
+	 * them into Refit Settings (a ticked padding becomes a Set of every axis).
+	 */
+	UPROPERTY()
 	bool bOverrideScaleToFit = false;
-
-	/**
-	 * Ticked: replaces how the finished result is scaled to what it is placed on. Unticked: the result keeps the size its source
-	 * built. In Individual mode an axis set to None is not overridden and keeps the source's size on that axis; Uniform
-	 * rescales all three axes. An axis scaled here whose alignment is not overridden scales about the result's own
-	 * pivot. Values wired to these settings' override pins apply only while the tick is on.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting",
-	          meta = (PCG_Overridable, EditCondition = "bOverrideScaleToFit"))
+	UPROPERTY()
 	FPCGUtilsScaleToFitDetails ScaleToFit;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting",
-			  meta = (PCG_Overridable, InlineEditConditionToggle))
+	UPROPERTY()
 	bool bOverrideJustification = false;
-	
-	/**
-	 * On Refit each axis tick means override. A ticked axis moves the finished result so its From point lands on the To
-	 * point of what it is placed on. An unticked axis leaves the result where its source put it on that axis.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting", 
-		meta = (PCG_Overridable, EditCondition = "bOverrideJustification"))
+	UPROPERTY()
 	FPCGUtilsJustificationDetails Justification;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting",
-	          meta = (PCG_Overridable, InlineEditConditionToggle))
+	UPROPERTY()
 	bool bOverridePaddingMin = false;
-
-	/**
-	 * Ticked: insets the target's minimum corner per axis before the ticked settings fit to it (positive is inward,
-	 * negative outward). Unticked: no padding at this minimum corner. A finished result has no single earlier padding
-	 * to keep, since each of its parts may have padded differently. A value wired to this setting's override pin applies
-	 * only while the tick is on (its own override pin can turn it on).
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting",
-	          meta = (PCG_Overridable, EditCondition = "bOverridePaddingMin"))
+	UPROPERTY()
 	FVector PaddingMin = FVector::ZeroVector;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting",
-	          meta = (PCG_Overridable, InlineEditConditionToggle))
+	UPROPERTY()
 	bool bOverridePaddingMax = false;
-
-	/** Ticked: insets the target's maximum corner per axis. Unticked: no padding at this maximum corner. A value wired to
-	 * this setting's override pin applies only while the tick is on (its own override pin can turn it on). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings|Fitting",
-	          meta = (PCG_Overridable, EditCondition = "bOverridePaddingMax"))
+	UPROPERTY()
 	FVector PaddingMax = FVector::ZeroVector;
 
 	/**
@@ -206,11 +195,15 @@ class PCGKITCHENDYNMESH_API UPCGDynMeshRefitBuilderSettings : public UPCGUtilsDy
 	 * turns Align To Target Frame on. Public so tests can run it directly.
 	 */
 	void ApplyLegacyWholeFitting();
+	/** Copies the settings saved before Refit Settings into it. Public so tests can run it directly. */
+	void ApplyLegacySettingsToStruct();
 	/**
 	 * Override pin labels the Refit had before 2026-12-11 that no longer match a setting, with the label each now has.
 	 * The Justify From/To members were under Fitting, so their clash-resolved labels carried a "Fitting/" prefix. Every
 	 * other old override label still offered (Scale To Fit members, bDoJustify*, PaddingMin, PaddingMax,
-	 * LocalTransform) is unchanged. Orientation and the Target settings have no override pin since 2026-12-12.
+	 * LocalTransform) is unchanged. Orientation and the Target settings have no override pin since 2026-12-12. Since
+	 * 2026-12-23 the Justify From/To members and the padding sit under Refit Settings: old Justify labels, Padding Min/Max
+	 * (now the override's Padding) and their ticks (now the override's Enabled) are renamed to those.
 	 */
 	static TConstArrayView<TPair<FName, FName>> GetLegacyOverridePinRenames();
 	virtual FName GetMainOutputPin() const override

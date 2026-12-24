@@ -241,17 +241,9 @@ bool FPCGUtilsDynMeshTransformOperation::Execute(
 
 	const bool bWeighted = IsVertexScaleEnabled();
 	const bool bSingleGroup = Groups.Num() == 1;
-	if (bSingleGroup && bWholeMesh)
-	{
-		// The whole shape moved, so the Builder frame should move with it. Not for a weighted transform, where only part
-		// of it reached most vertices. Where the composition is not exact this is the nearest single transform.
-		if (!bWeighted)
-		{
-			OutOutcome.GeometryTransform = ComposeInFrame(Groups[0].Frame, Local);
-		}
-	}
-	// Only part of the mesh moving, or each island moving on its own, says nothing about where the subtree as a whole
-	// now sits - so the Builder frame is deliberately left where it is.
+	// The vertices move; the Builder's own frame does not (2026-12-23). OutOutcome.GeometryTransform stays identity, so
+	// nothing that measures or pivots in the Builder's frame afterwards (Builder Local, Retarget's Target, Refit) sees the
+	// shape as turned: a flipped cone's frame still has Z up, and its box is measured from where its vertices are.
 
 	if (!bWeighted && bSingleGroup && ComposesInFrame(Groups[0].Frame))
 	{

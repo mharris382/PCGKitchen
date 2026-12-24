@@ -47,6 +47,18 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshCachedResult
 	TArray<FAuxiliaryMesh> AuxiliaryMeshes;
 	TArray<FAuxiliaryData> AuxiliaryData;
 
+	/**
+	 * Something other than PCG data, kept under the same memory limit: immutable geometry a node would otherwise rebuild
+	 * (Fracture | Path keeps its finished cutter here). It must hold no UObject, so it never keeps a world alive, and it
+	 * must report every buffer it owns.
+	 */
+	struct FPayload
+	{
+		virtual ~FPayload() = default;
+		virtual int64 GetByteCount() const = 0;
+	};
+	TSharedPtr<const FPayload> Payload;
+
 	/** Bytes held by the meshes (FDynamicMesh3::GetByteCount). Filled by Store. */
 	int64 Bytes = 0;
 };
@@ -61,6 +73,8 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshResultCacheStats
 	int64 Evictions = 0;
 	/** Results not kept because one alone is larger than the memory limit. */
 	int64 TooLarge = 0;
+	/** Most bytes held at once since the stats were last reset. */
+	int64 PeakBytes = 0;
 };
 
 /**
@@ -74,7 +88,8 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshResultCacheStats
  * empties it, pcgutils.DynMeshResultCache.Enabled 0 turns every node's Cache Result off at once, and
  * pcgutils.DynMeshResultCache.LogStats prints what it holds. Nothing is saved to disk.
  *
- * Game thread only: the process base looks up and stores in its serial passes.
+ * Any thread: lookups and stores take a lock, and only for the bookkeeping, never while a result is built. The process
+ * base uses it from its serial passes; Fracture | Path, which can run on a worker, from its element.
  */
 class PCGKITCHENDYNMESH_API FPCGUtilsDynMeshResultCache : public FGCObject
 {
@@ -84,6 +99,12 @@ public:
 	/** pcgutils.DynMeshResultCache.Enabled. */
 	static bool IsEnabled();
 
+	/**
+	 * The memory a mesh holds, for the limit: FDynamicMesh3::GetByteCount (reference counts, edge lists, attribute layers)
+	 * plus the vertex, triangle and edge arrays and the per-vertex and per-triangle extras it leaves out.
+	 */
+	static int64 EstimateMeshBytes(const UE::Geometry::FDynamicMesh3& Mesh);
+
 	/** A stored result, or null. Counts a hit or a miss. */
 	TSharedPtr<const FPCGUtilsDynMeshCachedResult> Find(const FPCGUtilsDynMeshContentHash& Key);
 
@@ -92,10 +113,13 @@ public:
 
 	void Clear();
 
-	int32 NumEntries() const { return Entries.Num(); }
-	int64 NumBytes() const { return TotalBytes; }
-	FPCGUtilsDynMeshResultCacheStats GetStats() const { return Stats; }
-	void ResetStats() { Stats = FPCGUtilsDynMeshResultCacheStats(); }
+	int32 NumEntries() const;
+	int64 NumBytes() const;
+	FPCGUtilsDynMeshResultCacheStats GetStats() const;
+	void ResetStats();
+
+	/** Drops least recently used results until the cache is within pcgutils.DynMeshResultCache.MaxMegabytes. Runs when the limit changes. */
+	void EvictToLimit();
 
 	//~Begin FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
@@ -111,6 +135,7 @@ private:
 		uint64 LastUsed = 0;
 	};
 
+	/** Called with Lock held. */
 	void EvictIfNeeded();
 	/** A world is going away: drop every result that could keep one of its objects alive. */
 	void HandleWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources);
@@ -119,4 +144,5 @@ private:
 	FPCGUtilsDynMeshResultCacheStats Stats;
 	int64 TotalBytes = 0;
 	uint64 UseCounter = 0;
+	mutable FCriticalSection Lock;
 };

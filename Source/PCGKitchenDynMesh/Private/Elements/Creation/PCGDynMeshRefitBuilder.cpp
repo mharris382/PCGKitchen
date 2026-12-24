@@ -66,14 +66,16 @@ class FRefitOperation final : public FPCGUtilsDynMeshBuilderOperation
 		FString OrientationError;
 		if (!Data->Fitting.Orientation.Validate(OrientationError))
 			return Error(Ctx, FString::Printf(TEXT("Seed %d: %s"), Input.SeedIndex, *OrientationError));
+		const FVector CheckedMin = Data->bRetarget ? Data->Fitting.PaddingMin : Data->GetPaddingOverride(false).Padding;
+		const FVector CheckedMax = Data->bRetarget ? Data->Fitting.PaddingMax : Data->GetPaddingOverride(true).Padding;
 		for (int32 Axis = 0; Axis < 3; ++Axis)
 		{
-			if (!FMath::IsFinite(Data->Fitting.PaddingMin[Axis]))
+			if (!FMath::IsFinite(CheckedMin[Axis]))
 				return Error(Ctx, FString::Printf(TEXT("PaddingMin axis %d is %g at seed %d; expected a finite value."),
-				                                  Axis, Data->Fitting.PaddingMin[Axis], Input.SeedIndex));
-			if (!FMath::IsFinite(Data->Fitting.PaddingMax[Axis]))
+				                                  Axis, CheckedMin[Axis], Input.SeedIndex));
+			if (!FMath::IsFinite(CheckedMax[Axis]))
 				return Error(Ctx, FString::Printf(TEXT("PaddingMax axis %d is %g at seed %d; expected a finite value."),
-				                                  Axis, Data->Fitting.PaddingMax[Axis], Input.SeedIndex));
+				                                  Axis, CheckedMax[Axis], Input.SeedIndex));
 		}
 		FTransform TargetFrame = Input.GetFittingTransform();
 		FBox TargetBounds = Input.GetFittingBounds();
@@ -87,6 +89,8 @@ class FRefitOperation final : public FPCGUtilsDynMeshBuilderOperation
 			Scoped.bHasFittingTarget = true;
 			Scoped.FittingTransform = TargetFrame;
 			Scoped.FittingBounds = TargetBounds;
+			// A new fitting target: a mask the Retarget itself was given is not its source's.
+			Scoped.FittingMask = nullptr;
 			// The seed scale held apart from its frame follows the frame's: gone with a connected Target, whose measured
 			// bounds already have their real size, and otherwise carried through the same axis remap.
 			FTransform ScaleFrame(FQuat::Identity, FVector::ZeroVector, Target ? FVector::OneVector : Input.UnfittedSeedScale);
@@ -171,9 +175,9 @@ class FRefitOperation final : public FPCGUtilsDynMeshBuilderOperation
 
 		// Source geometry already contains its seed scale. Bake reference scale into the bounds,
 		// so None preserves the realized dimensions instead of applying the seed scale twice.
-		PCGUtilsFitting::ApplyPadding(TargetBounds,
-		                              Data->bOverridePaddingMin ? Fitting.PaddingMin : FVector::ZeroVector,
-		                              Data->bOverridePaddingMax ? Fitting.PaddingMax : FVector::ZeroVector);
+		// A finished result has no single earlier padding to keep, so the change applies to none.
+		PCGUtilsFitting::ApplyPadding(TargetBounds, Data->GetPaddingOverride(false).Apply(FVector::ZeroVector),
+		                              Data->GetPaddingOverride(true).Apply(FVector::ZeroVector));
 		TargetBounds =
 		    TargetBounds.TransformBy(FTransform(FQuat::Identity, FVector::ZeroVector, TargetFrame.GetScale3D()));
 		TargetFrame.SetScale3D(FVector::OneVector);
@@ -283,11 +287,16 @@ bool UPCGDynMeshRefitBuilderData::GetCarriedFitting(FPCGUtilsFittingDetails &Out
 		if (Justify.bDoJustifyY) { Out.bDoJustifyY = true; Out.JustifyY = Justify.JustifyY; }
 		if (Justify.bDoJustifyZ) { Out.bDoJustifyZ = true; Out.JustifyZ = Justify.JustifyZ; }
 	}
-	if (bOverridePaddingMin)
-		OutFitting.PaddingMin = Fitting.PaddingMin;
-	if (bOverridePaddingMax)
-		OutFitting.PaddingMax = Fitting.PaddingMax;
+	OutFitting.PaddingMin = GetPaddingOverride(false).Apply(OutFitting.PaddingMin);
+	OutFitting.PaddingMax = GetPaddingOverride(true).Apply(OutFitting.PaddingMax);
 	return true;
+}
+FPCGUtilsPaddingOverride UPCGDynMeshRefitBuilderData::GetPaddingOverride(const bool bMax) const
+{
+	const FPCGUtilsPaddingOverride& Override = bMax ? PaddingMaxOverride : PaddingMinOverride;
+	if (Override.bEnabled)
+		return Override;
+	return FPCGUtilsPaddingOverride::MakeSet(bMax ? bOverridePaddingMax : bOverridePaddingMin, bMax ? Fitting.PaddingMax : Fitting.PaddingMin);
 }
 void UPCGDynMeshRefitBuilderData::AddToCrc(FArchiveCrc32 &Ar, bool bFullDataCrc) const
 {
@@ -303,6 +312,8 @@ void UPCGDynMeshRefitBuilderData::AddToCrc(FArchiveCrc32 &Ar, bool bFullDataCrc)
 	// The Justification axis switches (the per-axis overrides) are part of the struct.
 	FPCGUtilsFittingDetails Copy = Fitting;
 	FPCGUtilsFittingDetails::StaticStruct()->SerializeItem(Ar, &Copy, nullptr);
+	PaddingMinOverride.AddToCrc(Ar);
+	PaddingMaxOverride.AddToCrc(Ar);
 }
 UPCGDynMeshRefitBuilderSettings::UPCGDynMeshRefitBuilderSettings()
 {
@@ -319,9 +330,12 @@ void UPCGDynMeshRefitBuilderSettings::Serialize(FArchive &Ar)
 	// data: duplication and undo carry current values.
 	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
 	    !Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&
-	    Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::RefitOptInOverrides)
+	    Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::RefitSettingsStruct)
 	{
-		ApplyLegacyWholeFitting();
+		if (Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::RefitOptInOverrides)
+			ApplyLegacyWholeFitting();
+		else
+			ApplyLegacySettingsToStruct();
 	}
 }
 void UPCGDynMeshRefitBuilderSettings::ApplyLegacyWholeFitting()
@@ -337,18 +351,37 @@ void UPCGDynMeshRefitBuilderSettings::ApplyLegacyWholeFitting()
 	// An older Refit always read Target when something was connected, and used the seed when nothing was.
 	TargetMode = bUseTargetFrame ? EPCGUtilsRefitTarget::TargetBuilder : EPCGUtilsRefitTarget::TargetBuilderIncomingAxes;
 	bAlignToTargetFrame = true;
+	ApplyLegacySettingsToStruct();
+}
+void UPCGDynMeshRefitBuilderSettings::ApplyLegacySettingsToStruct()
+{
+	RefitSettings.bOverrideScaleToFit = bOverrideScaleToFit;
+	RefitSettings.ScaleToFit = ScaleToFit;
+	RefitSettings.bOverrideJustification = bOverrideJustification;
+	RefitSettings.Justification = Justification;
+	// A ticked padding replaced every axis.
+	RefitSettings.PaddingMin = FPCGUtilsPaddingOverride::MakeSet(bOverridePaddingMin, PaddingMin);
+	RefitSettings.PaddingMax = FPCGUtilsPaddingOverride::MakeSet(bOverridePaddingMax, PaddingMax);
 }
 TConstArrayView<TPair<FName, FName>> UPCGDynMeshRefitBuilderSettings::GetLegacyOverridePinRenames()
 {
 	static const TArray<TPair<FName, FName>> Renames = []
 	{
+		// Labels under Refit Settings that clash (the Justify members, the two padding overrides) are full paths.
 		TArray<TPair<FName, FName>> Result;
 		for (const TCHAR *Axis : {TEXT("JustifyX"), TEXT("JustifyY"), TEXT("JustifyZ")})
 			for (const TCHAR *Member : {TEXT("From"), TEXT("FromValue"), TEXT("To"), TEXT("ToValue")})
 			{
 				const FString Path = FString::Printf(TEXT("Justification/%s/%s"), Axis, Member);
-				Result.Emplace(FName(TEXT("Fitting/") + Path), FName(Path));
+				const FName Now(TEXT("RefitSettings/") + Path);
+				Result.Emplace(FName(TEXT("Fitting/") + Path), Now);
+				Result.Emplace(FName(Path), Now);
 			}
+		for (const TCHAR *Corner : {TEXT("PaddingMin"), TEXT("PaddingMax")})
+		{
+			Result.Emplace(FName(Corner), FName(FString::Printf(TEXT("RefitSettings/%s/Padding"), Corner)));
+			Result.Emplace(FName(FString::Printf(TEXT("bOverride%s"), Corner)), FName(FString::Printf(TEXT("RefitSettings/%s/bEnabled"), Corner)));
+		}
 		return Result;
 	}();
 	return Renames;
@@ -446,17 +479,17 @@ void UPCGDynMeshRefitBuilderSettings::CreateFactoriesBase(FPCGContext *Context,
 		Result->Target = Targets.IsEmpty() ? nullptr : Targets[Targets.Num() == 1 ? 0 : Index];
 		// Every value comes from the settings above; the saved whole fitting is only the source of the load-time copy.
 		Result->Fitting = Fitting;
-		Result->Fitting.ScaleToFit = ScaleToFit;
-		Result->Fitting.Justification = Justification;
-		Result->Fitting.PaddingMin = PaddingMin;
-		Result->Fitting.PaddingMax = PaddingMax;
+		Result->Fitting.ScaleToFit = RefitSettings.ScaleToFit;
+		Result->Fitting.Justification = RefitSettings.Justification;
+		Result->Fitting.PaddingMin = Result->Fitting.PaddingMax = FVector::ZeroVector;
 		Result->Fitting.Orientation = Orientation;
 		Result->Fitting.LocalTransform = LocalTransform;
-		Result->bOverrideScaleToFit = bOverrideScaleToFit;
-		Result->bOverridePaddingMin = bOverridePaddingMin;
-		Result->bOverridePaddingMax = bOverridePaddingMax;
+		Result->bOverrideScaleToFit = RefitSettings.bOverrideScaleToFit;
+		Result->bOverridePaddingMin = Result->bOverridePaddingMax = false;
+		Result->PaddingMinOverride = RefitSettings.PaddingMin;
+		Result->PaddingMaxOverride = RefitSettings.PaddingMax;
 		Result->bAlignToTargetFrame = bAlignToTargetFrame;
-		Result->bOverrideJustification = bOverrideJustification;
+		Result->bOverrideJustification = RefitSettings.bOverrideJustification;
 		Result->bRetarget = bRetarget;
 		// The Target Builder's own frame, except on a node saved with the removed incoming-axes choice.
 		Result->bUseTargetFrame = bRetarget ? bUseTargetFrame : TargetMode != EPCGUtilsRefitTarget::TargetBuilderIncomingAxes;

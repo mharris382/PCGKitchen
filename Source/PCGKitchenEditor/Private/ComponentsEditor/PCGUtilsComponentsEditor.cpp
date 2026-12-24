@@ -4,6 +4,7 @@
 
 #include "ComponentsEditor/PCGChildSplineComponentVisualizer.h"
 #include "ComponentsEditor/PCGMarkerComponentVisualizer.h"
+#include "ComponentsEditor/PCGSplineComponentVisualizer.h"
 #include "ComponentsEditor/PCGVolumeComponentVisualizer.h"
 #include "ComponentsEditor/PCGPathVisualizerLibrary.h"
 #include "Components/PCGChildSplineComponent.h"
@@ -34,7 +35,8 @@ void FPCGUtilsComponentsEditor::Register()
 
 	using namespace PCGUtilsComponentsEditor;
 	RegisterVisualizer<FPCGChildSplineComponentVisualizer>(UPCGChildSplineComponent::StaticClass());
-	// The plain PCG spline uses the engine's spline visualizer; FPCGSplineComponentVisualizer is not registered.
+	// The engine's spline visualizer plus "a hidden spline draws nothing"; Shape splines inherit it.
+	RegisterVisualizer<FPCGSplineComponentVisualizer>(UPCGSplineComponent::StaticClass());
 	RegisterVisualizer<FPCGMarkerComponentVisualizer>(UPCGMarkerComponent::StaticClass());
 	RegisterVisualizer<FPCGVolumeComponentVisualizer>(UPCGVolumeComponent::StaticClass());
 	// Shape Path and Image Path: the editor finds a visualizer by walking up from the component's class.

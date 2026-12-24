@@ -40,6 +40,14 @@ FPCGUtilsDynMeshLayerRule& FPCGUtilsDynMeshLayerRule::AddOpenEdges(TArray<int32>
 	return *this;
 }
 
+FPCGUtilsDynMeshLayerRule& FPCGUtilsDynMeshLayerRule::AddPartialWeights(FName WeightLayer)
+{
+	FPCGUtilsDynMeshLayerRuleTerm& Term = Terms.AddDefaulted_GetRef();
+	Term.Kind = EPCGUtilsDynMeshLayerRuleTermKind::PartialWeights;
+	Term.WeightLayer = WeightLayer;
+	return *this;
+}
+
 FPCGUtilsDynMeshLayerRule& FPCGUtilsDynMeshLayerRule::Append(const FPCGUtilsDynMeshLayerRule& Other, bool bFacesInFaceDomain)
 {
 	for (FPCGUtilsDynMeshLayerRuleTerm Term : Other.Terms)
@@ -53,7 +61,9 @@ FPCGUtilsDynMeshLayerRule& FPCGUtilsDynMeshLayerRule::Append(const FPCGUtilsDynM
 UE::Geometry::EGeometryElementType FPCGUtilsDynMeshLayerRule::GetNaturalElementType() const
 {
 	const bool bAllEdges = !Terms.IsEmpty() && Algo::AllOf(Terms, [](const FPCGUtilsDynMeshLayerRuleTerm& Term) { return Term.IsEdgeTerm(); });
-	return bAllEdges ? UE::Geometry::EGeometryElementType::Edge : UE::Geometry::EGeometryElementType::Face;
+	if (bAllEdges) { return UE::Geometry::EGeometryElementType::Edge; }
+	const bool bAllVertices = !Terms.IsEmpty() && Algo::AllOf(Terms, [](const FPCGUtilsDynMeshLayerRuleTerm& Term) { return Term.IsVertexTerm(); });
+	return bAllVertices ? UE::Geometry::EGeometryElementType::Vertex : UE::Geometry::EGeometryElementType::Face;
 }
 
 bool PCGUtilsDynMeshLayerRules::IsBetween(int32 First, int32 Second, TConstArrayView<int32> A, TConstArrayView<int32> B)
@@ -82,16 +92,75 @@ void PCGUtilsDynMeshLayerRules::StampLayer(UE::Geometry::FDynamicMesh3& Mesh, FN
 	for (const int32 TriangleID : Mesh.TriangleIndicesItr()) { Layer->SetValue(TriangleID, ValueOf(TriangleID)); }
 }
 
+const UE::Geometry::FDynamicMeshWeightAttribute* PCGUtilsDynMeshLayerRules::FindWeightLayer(const UE::Geometry::FDynamicMesh3& Mesh, FName Name)
+{
+	if (Name.IsNone() || !Mesh.HasAttributes()) { return nullptr; }
+	for (int32 Index = 0; Index < Mesh.Attributes()->NumWeightLayers(); ++Index)
+	{
+		const UE::Geometry::FDynamicMeshWeightAttribute* Layer = Mesh.Attributes()->GetWeightLayer(Index);
+		if (Layer->GetName() == Name) { return Layer; }
+	}
+	return nullptr;
+}
+
+void PCGUtilsDynMeshLayerRules::StampWeightLayer(UE::Geometry::FDynamicMesh3& Mesh, FName LayerName, TFunctionRef<float(int32)> WeightOf)
+{
+	using namespace UE::Geometry;
+	if (LayerName.IsNone()) { return; }
+	if (!Mesh.HasAttributes()) { Mesh.EnableAttributes(); }
+	FDynamicMeshWeightAttribute* Layer = const_cast<FDynamicMeshWeightAttribute*>(FindWeightLayer(Mesh, LayerName));
+	if (!Layer)
+	{
+		const int32 Index = Mesh.Attributes()->NumWeightLayers();
+		Mesh.Attributes()->SetNumWeightLayers(Index + 1);
+		Layer = Mesh.Attributes()->GetWeightLayer(Index);
+		Layer->SetName(LayerName);
+	}
+	for (const int32 VertexID : Mesh.VertexIndicesItr()) { Layer->SetScalarValue(VertexID, WeightOf(VertexID)); }
+}
+
+bool PCGUtilsDynMeshLayerRules::IsPartialWeight(float Weight)
+{
+	return Weight > UE_KINDA_SMALL_NUMBER && Weight < 1.0f - UE_KINDA_SMALL_NUMBER;
+}
+
 TSet<int32> FPCGUtilsDynMeshLayerRule::Evaluate(const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshPolygroupAttribute* Layer,
 	UE::Geometry::EGeometryElementType ElementType) const
 {
 	using namespace UE::Geometry;
 	TSet<int32> Result;
+
+	// Vertex terms read their own weight layer, so they also work on a mesh without the face layer.
+	for (const FPCGUtilsDynMeshLayerRuleTerm& Term : Terms)
+	{
+		const FDynamicMeshWeightAttribute* Weights = Term.IsVertexTerm() ? PCGUtilsDynMeshLayerRules::FindWeightLayer(Mesh, Term.WeightLayer) : nullptr;
+		if (!Weights) { continue; }
+		for (const int32 VertexID : Mesh.VertexIndicesItr())
+		{
+			float Weight = 0.0f;
+			Weights->GetValue(VertexID, &Weight);
+			if (!PCGUtilsDynMeshLayerRules::IsPartialWeight(Weight)) { continue; }
+			switch (ElementType)
+			{
+			case EGeometryElementType::Edge:
+				for (const int32 EdgeID : Mesh.VtxEdgesItr(VertexID)) { Result.Add(EdgeID); }
+				break;
+			case EGeometryElementType::Face:
+				for (const int32 TriangleID : Mesh.VtxTrianglesItr(VertexID)) { Result.Add(TriangleID); }
+				break;
+			default:
+				Result.Add(VertexID);
+				break;
+			}
+		}
+	}
+
 	if (!Layer) { return Result; }
 	auto Value = [Layer](int32 TriangleID) { return Layer->GetValue(TriangleID); };
 
 	for (const FPCGUtilsDynMeshLayerRuleTerm& Term : Terms)
 	{
+		if (Term.IsVertexTerm()) { continue; }
 		if (!Term.IsEdgeTerm())
 		{
 			const bool bEnclosed = Term.Kind == EPCGUtilsDynMeshLayerRuleTermKind::EnclosedFaces;
@@ -213,6 +282,9 @@ FString FPCGUtilsDynMeshLayerRule::Describe() const
 		case EPCGUtilsDynMeshLayerRuleTermKind::Interface:
 			Parts.Add(FString::Printf(TEXT("edges %s / %s"), *Join(Term.Values), Term.OtherValues.IsEmpty() ? TEXT("other") : *Join(Term.OtherValues)));
 			break;
+		case EPCGUtilsDynMeshLayerRuleTermKind::PartialWeights:
+			Parts.Add(FString::Printf(TEXT("vertices with weight between 0 and 1 in %s"), *Term.WeightLayer.ToString()));
+			break;
 		default:
 			Parts.Add(TEXT("open edges of ") + Join(Term.Values));
 			break;
@@ -232,6 +304,12 @@ void FPCGUtilsDynMeshLayerRule::AddToCrc(FArchive& Ar) const
 		TArray<int32> Other = Term.OtherValues;
 		bool bFaces = Term.bFacesInFaceDomain;
 		Ar << Kind << Values << Other << bFaces;
+		// Only for vertex terms, so the identity of every older rule stays what it was.
+		if (Term.IsVertexTerm())
+		{
+			FString WeightLayer = Term.WeightLayer.ToString();
+			Ar << WeightLayer;
+		}
 	}
 	bool bAdjacent = bAdjacentCornersInVertexDomain;
 	Ar << bAdjacent;

@@ -14,6 +14,32 @@ enum class EPCGChildSplineEndpointTangentMode : uint8
 	Free UMETA(DisplayName = "Free")
 };
 
+/** Which tangents a child spline copies from the tracked spline, and which part of each: direction, length (magnitude), or both. */
+UENUM(BlueprintType)
+enum class EPCGChildSplineTangentCopy : uint8
+{
+	/** No tangents: the child's tangents are automatic, from its own points. */
+	None UMETA(DisplayName = "None"),
+	/** Arrive and leave tangents, exactly. */
+	Both UMETA(DisplayName = "Both"),
+	/** The arrive tangent; the leave tangent is automatic. */
+	Arrive UMETA(DisplayName = "Arrive"),
+	/** The leave tangent; the arrive tangent is automatic. */
+	Leave UMETA(DisplayName = "Leave"),
+	/** Both tangents' directions, with the lengths of the automatic tangents. */
+	BothDirection UMETA(DisplayName = "Both Direction Only"),
+	/** Both tangents' lengths, along the automatic tangents' directions. */
+	BothMagnitude UMETA(DisplayName = "Both Magnitude Only"),
+	/** The arrive tangent's direction; everything else automatic. */
+	ArriveDirection UMETA(DisplayName = "Arrive Direction Only"),
+	/** The arrive tangent's length; everything else automatic. */
+	ArriveMagnitude UMETA(DisplayName = "Arrive Magnitude Only"),
+	/** The leave tangent's direction; everything else automatic. */
+	LeaveDirection UMETA(DisplayName = "Leave Direction Only"),
+	/** The leave tangent's length; everything else automatic. */
+	LeaveMagnitude UMETA(DisplayName = "Leave Magnitude Only")
+};
+
 /**
  * A spline made from a normalized portion of a tracked spline: the one it is attached to, or a tagged one on another
  * actor. The tracked points are rebuilt from that spline; the extra points at either end belong to the user and are kept.
@@ -74,6 +100,31 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Child Spline")
 	FVector Offset = FVector::ZeroVector;
 
+	/**
+	 * The position axes copied from the tracked spline (all by default). On an axis that is off, tracked points sit at
+	 * Offset's value on that axis, in this spline's local space: turn Z off to flatten the copy.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Child Spline", AdvancedDisplay,
+		meta = (Bitmask, BitmaskEnum = "/Script/PCGKitchenDynMesh.EPCGUtilsElementAxisFlags"))
+	int32 CopyPositionAxes = 7;
+
+	/** The rotation copied from the tracked spline: X is Roll, Y is Pitch, Z is Yaw (all by default). An axis that is off is 0. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Child Spline", AdvancedDisplay,
+		meta = (Bitmask, BitmaskEnum = "/Script/PCGKitchenDynMesh.EPCGUtilsElementAxisFlags"))
+	int32 CopyRotationAxes = 7;
+
+	/** The scale axes copied from the tracked spline (none by default). An axis that is off is 1. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Child Spline", AdvancedDisplay,
+		meta = (Bitmask, BitmaskEnum = "/Script/PCGKitchenDynMesh.EPCGUtilsElementAxisFlags"))
+	int32 CopyScaleAxes = 0;
+
+	/**
+	 * The tangents copied from the tracked spline (Both by default), so the copy follows the tracked curve exactly. The
+	 * first and last tracked points follow Start / End Tangent Mode instead, unless that is Free.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PCG|Child Spline", AdvancedDisplay)
+	EPCGChildSplineTangentCopy CopyTangents = EPCGChildSplineTangentCopy::Both;
+
 #if WITH_EDITORONLY_DATA
 	/**
 	 * Viewport only: where this spline lies on the tracked spline, draw it this many pixels to the side, so the tracked
@@ -116,6 +167,8 @@ public:
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	/** Without a tracked spline the child settings have nothing to act on: they show but are disabled (Source stays editable). */
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	virtual void PostEditComponentMove(bool bFinished) override;
 #endif
 

@@ -342,6 +342,14 @@ struct PCGKITCHENCORE_API FPCGUtilsInputShorthandMaterial : public FPCGUtilsInpu
 	bool TryReadDataValue(const UPCGData* InData, FSoftObjectPath& OutValue, FText& OutError,
 		const FText& SettingLabel = FText::GetEmpty(), int32 InputIndex = INDEX_NONE) const;
 
+	/**
+	 * Lets a TSoftObjectPtr<UMaterialInterface> (or hard material pointer) property become a shorthand of the same
+	 * name with no rename and no PostLoad: the saved reference loads into Constant and Input stays Constant
+	 * (DynMesh | Set Material's Material and Default Material, 2026-12-22).
+	 */
+	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings", meta=(PCG_Overridable))
 	TSoftObjectPtr<UMaterialInterface> Constant;
 };
+PCGUTILS_INPUT_SHORTHAND_MISMATCHED_TAG_TRAITS(FPCGUtilsInputShorthandMaterial)

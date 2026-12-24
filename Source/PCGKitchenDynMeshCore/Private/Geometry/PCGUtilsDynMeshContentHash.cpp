@@ -13,6 +13,7 @@
 #include "PCGData.h"
 #include "Selections/GeometrySelection.h"
 #include "UDynamicMesh.h"
+#include "UObject/UnrealType.h"
 
 namespace PCGUtilsDynMeshContentHashPrivate
 {
@@ -43,6 +44,10 @@ namespace PCGUtilsDynMeshContentHashPrivate
 FPCGUtilsDynMeshHasher::FPCGUtilsDynMeshHasher()
 	: FArchiveCrc32()
 {
+	// An archive that neither loads nor saves makes UObject::Serialize write the object's own name and outer, which are
+	// unique per object (PCGPathFractureSettings_12), so two identical settings objects would never hash equal. Saving
+	// writes only the properties, as a delta against the class defaults.
+	SetIsSaving(true);
 }
 
 void FPCGUtilsDynMeshHasher::Serialize(void* Data, int64 Num)
@@ -228,6 +233,11 @@ void FPCGUtilsDynMeshHasher::AddInputData(const UPCGData* Data, TConstArrayView<
 	// The data's own CRC, asked for in full: a content CRC for the types that have one, and otherwise one made from the
 	// object's unique ID, so data with no content to read only matches the very same object.
 	AddValue(Data->GetOrComputeCrc(/*bFullDataCrc=*/true).GetValue());
+}
+
+bool FPCGUtilsDynMeshHasher::ShouldSkipProperty(const FProperty* InProperty) const
+{
+	return (InProperty && InProperty->HasAnyPropertyFlags(CPF_Transient)) || FArchiveCrc32::ShouldSkipProperty(InProperty);
 }
 
 FPCGUtilsDynMeshContentHash FPCGUtilsDynMeshHasher::Finalize() const

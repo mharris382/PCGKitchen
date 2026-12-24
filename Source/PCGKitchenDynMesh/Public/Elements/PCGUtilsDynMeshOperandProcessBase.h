@@ -4,6 +4,7 @@
 
 #include "Elements/PCGUtilsDynMeshProcessBase.h"
 #include "Elements/PCGBooleanOperation.h"
+#include "Types/PCGUtilsBuilderFittingSettings.h"
 
 #include "PCGUtilsDynMeshOperandProcessBase.generated.h"
 
@@ -54,6 +55,18 @@ public:
 	/** Missing operands always preserve the primary tags, regardless of this setting. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Settings, meta=(PCG_Overridable))
 	EPCGBooleanOperationTagInheritanceMode TagInheritanceMode = EPCGBooleanOperationTagInheritanceMode::Both;
+
+	/**
+	 * Builders only: which parts of InB's own fitting apply when it is placed on InA. Apply Fitting off (the default): InB
+	 * keeps its own size and its pivot sits on InA's frame origin, as it was authored. On: InB's Scale To Fit, Justification
+	 * and Padding fit it to InA's box, on the axes ticked here. InA's box is measured from InA's vertices. DynMesh inputs
+	 * are never fitted.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings|Fitting", meta=(PCG_Overridable, ShowOnlyInnerProperties))
+	FPCGUtilsOptionalFittingSettings OperandFitting;
+
+	/** Nodes saved before FPCGUtilsCustomVersion::OperandFittingOptIn load with every part of InB's fitting applied. */
+	virtual void Serialize(FArchive& Ar) override;
 
 	/** Whether Mode decides which operands apply to which input. False hides it; the node then plans by its own rules. */
 	virtual bool UsesPairingMode() const { return true; }

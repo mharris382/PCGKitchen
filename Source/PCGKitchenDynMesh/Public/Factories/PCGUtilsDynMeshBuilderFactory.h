@@ -5,6 +5,7 @@
 
 #include "CoreMinimal.h"
 #include "Details/PCGUtilsFittingDetails.h"
+#include "Types/PCGUtilsBuilderFittingSettings.h"
 #include "Conversions/PCGUtilsConversionRegistry.h"
 #include "Factories/PCGUtilsDynMeshFactoryData.h"
 #include "Factories/PCGUtilsDynMeshOperation.h"
@@ -119,6 +120,19 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshBuildContext
 
 	/** True when leaves build at their authored size: no seed, and no fitting target scoped by a Refit. */
 	bool IsAuthored() const { return bAuthored && !bHasFittingTarget; }
+
+	/**
+	 * Which parts of the fitting apply to the Builder being fitted here (DynMesh | Boolean's Fitting for its InB). Null:
+	 * all of them. Read by whatever fits the Builder's shape (a shape node, or the finished-mesh placement), and cleared
+	 * by anything that scopes a new fitting target for other Builders (an InB of its own).
+	 */
+	const FPCGUtilsOptionalFittingSettings* FittingMask = nullptr;
+
+	/** Fitting with FittingMask applied: Fitting itself when there is no mask. */
+	FPCGUtilsFittingDetails ResolveFitting(const FPCGUtilsFittingDetails& Fitting) const
+	{
+		return FittingMask ? FittingMask->Mask(Fitting) : Fitting;
+	}
 };
 
 /**

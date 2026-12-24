@@ -382,6 +382,29 @@ bool FPCGUtilsInputShorthandMaterial::TryReadDataValue(const UPCGData* InData, F
 	return true;
 }
 
+bool FPCGUtilsInputShorthandMaterial::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot)
+{
+	const FName TagType = Tag.GetType().GetName();
+	if (TagType == NAME_SoftObjectProperty)
+	{
+		// What FSoftObjectProperty::SerializeItem writes: the soft pointer itself.
+		FSoftObjectPtr Saved;
+		Slot << Saved;
+		Constant = Saved.ToSoftObjectPath();
+		Input = EPCGUtilsInputValueType::Constant;
+		return true;
+	}
+	if (TagType == NAME_ObjectProperty)
+	{
+		UObject* Saved = nullptr;
+		Slot << Saved;
+		Constant = FSoftObjectPath(Saved);
+		Input = EPCGUtilsInputValueType::Constant;
+		return true;
+	}
+	return false;
+}
+
 // _NAME, _TYPE, bHasMin, Min, bHasMax, Max
 #define PCGUTILS_FOREACH_INPUT_SHORTHAND(MACRO) \
 	MACRO(Boolean, bool, false, 0, false, 0) \

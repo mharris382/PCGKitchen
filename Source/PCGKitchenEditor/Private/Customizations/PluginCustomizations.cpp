@@ -1,9 +1,11 @@
 #include "Customizations/PluginCustomizations.h"
 #include "Customizations/PCGOverrideGraphCustomization.h"
+#include "Customizations/PCGUtilsBuilderAssemblyCustomization.h"
 #include "Customizations/PCGUtilsCategoryOrder.h"
 #include "Customizations/PCGUtilsDotComparisonCustomization.h"
 #include "Customizations/PCGUtilsElementDomainCustomization.h"
 #include "Customizations/PCGUtilsInputShorthandCustomization.h"
+#include "Customizations/PCGUtilsPaddingOverrideCustomization.h"
 #include "Customizations/PCGVoxelRuleCustomization.h"
 #include "Customizations/PCGUtilsNodeDocs.h"
 #include "PCGSettings.h"
@@ -67,6 +69,12 @@ namespace PluginCustomizations
 	/** Element domain drawer and Selection Output row type names registered at startup. */
 	TArray<FName> RegisteredElementDomains;
 
+	/** Builder Assembly, entry, layer and override group struct names registered at startup. */
+	TArray<FName> RegisteredBuilderAssemblies;
+
+	/** FPCGUtilsPaddingOverride, drawn on one row. */
+	FName RegisteredPaddingOverride;
+
 	// Fitting/alignment enums rendered as inline icon-button rows, ported from PCGExtendedToolkit.
 	// The customization is registered by enum type name; UHT-reflected enum names are the string keys.
 #define PCGUTILS_FOREACH_INLINE_FITTING_ENUM(MACRO) \
@@ -86,6 +94,8 @@ namespace PluginCustomizations
 		RegisteredInputShorthands = FPCGUtilsInputShorthandCustomization::RegisterAll(PropEd);
 		RegisteredVoxelRules = FPCGVoxelRuleCustomization::RegisterAll(PropEd);
 		RegisteredElementDomains = PCGUtilsElementDomain::RegisterAll(PropEd);
+		RegisteredBuilderAssemblies = PCGUtilsBuilderAssemblyDetails::RegisterAll(PropEd);
+		RegisteredPaddingOverride = FPCGUtilsPaddingOverrideCustomization::Register(PropEd);
 
 #define PCGUTILS_REGISTER_INLINE_FITTING_ENUM(_ENUM) \
 		class FPCGUtilsInline##_ENUM final : public FPCGUtilsInlineEnumCustomization \
@@ -132,6 +142,16 @@ namespace PluginCustomizations
 				PropertyEditor.UnregisterCustomPropertyTypeLayout(TypeName);
 			}
 			RegisteredElementDomains.Reset();
+			for (const FName StructName : RegisteredBuilderAssemblies)
+			{
+				PropertyEditor.UnregisterCustomPropertyTypeLayout(StructName);
+			}
+			RegisteredBuilderAssemblies.Reset();
+			if (!RegisteredPaddingOverride.IsNone())
+			{
+				PropertyEditor.UnregisterCustomPropertyTypeLayout(RegisteredPaddingOverride);
+				RegisteredPaddingOverride = NAME_None;
+			}
 
 #define PCGUTILS_UNREGISTER_INLINE_FITTING_ENUM(_ENUM) PropertyEditor.UnregisterCustomPropertyTypeLayout(TEXT(#_ENUM));
 			PCGUTILS_FOREACH_INLINE_FITTING_ENUM(PCGUTILS_UNREGISTER_INLINE_FITTING_ENUM)

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "SplineComponentVisualizer.h"
+#include "ComponentsEditor/PCGSplineComponentVisualizer.h"
 
 class FSceneViewStateInterface;
 class UPCGChildSplineComponent;
@@ -24,9 +24,10 @@ struct PCGKITCHENEDITOR_API FPCGChildSplineView
  * - Alt-drag adds extra points, only out of the first, last and extra points;
  * - Delete removes extra points only;
  * - the start and end of the tracked part are marked, and the marks select those points.
- * A child spline with nothing to track is edited like any other spline.
+ * A child spline with nothing to track is edited like any other spline. Hidden, it takes no part in viewport editing,
+ * like any PCG spline (FPCGSplineComponentVisualizer).
  */
-class PCGKITCHENEDITOR_API FPCGChildSplineComponentVisualizer : public FSplineComponentVisualizer
+class PCGKITCHENEDITOR_API FPCGChildSplineComponentVisualizer : public FPCGSplineComponentVisualizer
 {
 public:
 	//~ Begin FComponentVisualizer Interface

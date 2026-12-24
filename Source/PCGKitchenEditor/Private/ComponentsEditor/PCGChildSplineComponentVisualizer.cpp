@@ -1,4 +1,5 @@
 #include "ComponentsEditor/PCGChildSplineComponentVisualizer.h"
+#include "ComponentsEditor/PCGSplineComponentVisualizer.h"
 
 #include "Algo/AnyOf.h"
 #include "Components/PCGChildSplineComponent.h"
@@ -146,6 +147,12 @@ void FPCGChildSplineComponentVisualizer::DrawVisualization(
 	const FSceneView* View,
 	FPrimitiveDrawInterface* PDI)
 {
+	// Hidden like any PCG spline: nothing is drawn, and a point selection it still holds is dropped.
+	if (!ShouldDraw(Component))
+	{
+		FPCGSplineComponentVisualizer::DrawVisualization(Component, View, PDI);
+		return;
+	}
 	const UPCGChildSplineComponent* ChildSpline = Cast<UPCGChildSplineComponent>(Component);
 	const USplineComponent* Source = ChildSpline ? ChildSpline->GetSourceSpline() : nullptr;
 	if (!Source || Source->GetNumberOfSplinePoints() == 0 || !View || !ShouldShowForSelectedSubcomponents(Component))
@@ -181,7 +188,7 @@ void FPCGChildSplineComponentVisualizer::DrawVisualization(
 
 bool FPCGChildSplineComponentVisualizer::GetWidgetLocation(const FEditorViewportClient* ViewportClient, FVector& OutLocation) const
 {
-	if (!FSplineComponentVisualizer::GetWidgetLocation(ViewportClient, OutLocation))
+	if (!FPCGSplineComponentVisualizer::GetWidgetLocation(ViewportClient, OutLocation))
 	{
 		return false;
 	}
@@ -199,7 +206,7 @@ bool FPCGChildSplineComponentVisualizer::GetWidgetLocation(const FEditorViewport
 
 bool FPCGChildSplineComponentVisualizer::HandleInputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event)
 {
-	if (FSplineComponentVisualizer::HandleInputKey(ViewportClient, Viewport, Key, Event))
+	if (FPCGSplineComponentVisualizer::HandleInputKey(ViewportClient, Viewport, Key, Event))
 	{
 		return true;
 	}

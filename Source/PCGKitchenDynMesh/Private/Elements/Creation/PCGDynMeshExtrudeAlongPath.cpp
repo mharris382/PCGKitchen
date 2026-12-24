@@ -485,9 +485,14 @@ FPCGElementPtr UPCGDynMeshExtrudeAlongPathSettings::CreateElement() const
 
 bool FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal(FPCGContext* Context) const
 {
+	check(Context);
+	return Run(Context, Context->GetInputSettings<UPCGDynMeshExtrudeAlongPathSettings>());
+}
+
+bool FPCGDynMeshExtrudeAlongPathElement::Run(FPCGContext* Context, const UPCGDynMeshExtrudeAlongPathSettings* Settings)
+{
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDynMeshExtrudeAlongPathElement::ExecuteInternal);
 	check(Context);
-	const UPCGDynMeshExtrudeAlongPathSettings* Settings = Context->GetInputSettings<UPCGDynMeshExtrudeAlongPathSettings>();
 	check(Settings);
 	const bool bProfileMode = Settings->Source == EPCGUtilsDynMeshExtrudeAlongPathSource::Profile;
 

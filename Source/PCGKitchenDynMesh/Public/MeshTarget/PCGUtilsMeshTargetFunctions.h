@@ -100,9 +100,14 @@ public:
 	 * Composites vertex positions from a handle prepared with FullMeshCopy. Selection sources use the canonical
 	 * Geometry Script selection converted to base vertices and the requested hard/feathered influence; whole mesh
 	 * sources are already final. Full copies must retain the source's base vertex IDs until restoration.
+	 *
+	 * InfluenceLayerName, when not None, also writes the influence each vertex was composited with to a vertex weight
+	 * layer of that name on the result: 0 for a vertex that kept its place, 1 for one that took the operated position,
+	 * in between inside a feather. Without a selection every vertex is 1. A Feathered selector output reads this layer;
+	 * see MeshTarget/PCGUtilsFeatherSelectorOutput.h.
 	 */
 	static void RestoreVertexPositions(
-		FPCGUtilsMeshTargetHandle& Handle, const FPCGUtilsSelectionBlendOptions& Options);
+		FPCGUtilsMeshTargetHandle& Handle, const FPCGUtilsSelectionBlendOptions& Options, FName InfluenceLayerName = NAME_None);
 
 	/**
 	 * Recomputes normals only for triangles touching a selected vertex, leaving the rest of the mesh's shading

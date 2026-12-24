@@ -86,6 +86,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Selections")
 	bool bOutputResultSelector = false;
 
+	/**
+	 * Cut this node's collections one at a time instead of at once. A debugging switch: the result is identical either
+	 * way, so if a node misbehaves, tick this and regenerate to see whether running the collections side by side is the
+	 * cause. pcgutils.ParallelInputs 0 does the same for every node at once. The cutting still happens off the game
+	 * thread (pcgkitchen.Fracture.Background 0 turns that off). Not overridable: it describes how the node runs, not data
+	 * a graph should drive.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Advanced", AdvancedDisplay, meta=(DisplayName="Disable Parallel"))
+	bool bDisableParallelInputs = false;
+
 	virtual bool HasDynamicPins() const override { return true; }
 
 protected:
@@ -94,8 +104,39 @@ protected:
 	virtual FPCGElementPtr CreateElement() const override;
 };
 
+/**
+ * Runs in three steps. Prepare (in input order, on the thread that runs the node): validate, copy each collection, resolve
+ * its target bones. Solve (a background task when the node runs on the game thread; the collections side by side): every
+ * operation on each copy, bone attributes, normalisation. Publish (in input order): the output data, bone attributes on
+ * it and the Result selector. While the solve runs the node is paused, so the game thread keeps ticking. Abort waits for
+ * the solve to stop. See Docs/GCFracturePerformance.md.
+ */
 class PCGKITCHENFRACTURE_API FPCGFractureGeometryCollectionElement : public IPCGElement
 {
 protected:
+	virtual FPCGContext* CreateContext() override;
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	virtual void AbortInternal(FPCGContext* Context) const override;
 };
+
+/** What the last GC | Fracture solve did, for tests and benchmarks. Times are FPlatformTime::Seconds(). */
+struct PCGKITCHENFRACTURE_API FPCGFractureGeometryCollectionSolveReport
+{
+	bool bParallel = false;
+	/** The solve ran on a task launched for it while the node was paused. */
+	bool bBackground = false;
+	/** The solve ran on the game thread (Background off, and the node itself on the game thread). */
+	bool bOnGameThread = false;
+	double SolveStart = 0.0;
+	double SolveEnd = 0.0;
+	/** Start and end of each collection's solve, in input order. */
+	TArray<TPair<double, double>> CollectionSpans;
+
+	/** Seconds during which at least two collections were being cut at once. */
+	double OverlapSeconds() const;
+};
+
+namespace PCGFractureGeometryCollectionDiagnostics
+{
+	PCGKITCHENFRACTURE_API FPCGFractureGeometryCollectionSolveReport GetLastSolveReport();
+}

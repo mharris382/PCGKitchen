@@ -8,7 +8,8 @@
 // Every output reads one region layer the node writes while it runs: an extended PolyGroup layer (int32 per face) whose
 // values the node chooses. What an output selects is a rule over those face values (FPCGUtilsDynMeshLayerRule): faces with
 // some values, or the edges where faces of two value sets meet (an interface), or the open edges of faces with some
-// values. There are no edge or vertex layers in UE 5.8, so an edge output is always such a rule over face values.
+// values. There are no edge or vertex PolyGroup layers in UE 5.8, so an edge output is always such a rule over face values.
+// The one exception is a vertex output over a feather: it reads a named vertex weight layer (PartialWeights terms).
 
 #include "CoreMinimal.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -63,7 +64,12 @@ enum class EPCGUtilsDynMeshLayerRuleTermKind : uint8
 	/** Open edges (one face only) whose face has a value in Values. */
 	OpenEdges,
 	/** Planar face patches completely surrounded by the given region. */
-	EnclosedFaces
+	EnclosedFaces,
+	/**
+	 * Vertices whose value in the vertex weight layer WeightLayer is strictly between 0 and 1: the ones a feathered
+	 * selection moved part of the way. Reads no face values. See MeshTarget/PCGUtilsFeatherSelectorOutput.h.
+	 */
+	PartialWeights
 };
 
 /** One term of a layer rule. A rule selects the union of its terms. */
@@ -90,6 +96,11 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshLayerRuleTerm
 	UPROPERTY()
 	bool bFacesInFaceDomain = true;
 
+	/** PartialWeights only: the name of the vertex weight layer read. */
+	UPROPERTY()
+	FName WeightLayer = NAME_None;
+
+	bool IsVertexTerm() const { return Kind == EPCGUtilsDynMeshLayerRuleTermKind::PartialWeights; }
 	bool IsEdgeTerm() const { return Kind == EPCGUtilsDynMeshLayerRuleTermKind::Interface || Kind == EPCGUtilsDynMeshLayerRuleTermKind::OpenEdges; }
 };
 
@@ -97,7 +108,7 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshLayerRuleTerm
  * What a named Selector output selects, as a rule over one region layer's face values. Read directly in every domain,
  * never converted from faces: a Faces term gives the faces, their edges or their corners; an edge term gives the edges,
  * their end vertices (plus the other corners of the faces either side with bAdjacentCornersInVertexDomain) or the faces
- * either side (see bFacesInFaceDomain).
+ * either side (see bFacesInFaceDomain). A PartialWeights term gives the vertices, or every edge or face touching one.
  */
 USTRUCT()
 struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshLayerRule
@@ -118,13 +129,21 @@ struct PCGKITCHENDYNMESH_API FPCGUtilsDynMeshLayerRule
 	FPCGUtilsDynMeshLayerRule& AddInterface(TArray<int32> Values, TArray<int32> OtherValues, bool bFacesInFaceDomain = true);
 	/** Open edges of faces with any of Values. */
 	FPCGUtilsDynMeshLayerRule& AddOpenEdges(TArray<int32> Values, bool bFacesInFaceDomain = true);
+	/** Vertices whose weight in the vertex weight layer WeightLayer is strictly between 0 and 1. */
+	FPCGUtilsDynMeshLayerRule& AddPartialWeights(FName WeightLayer);
 	/** Every term of Other. */
 	FPCGUtilsDynMeshLayerRule& Append(const FPCGUtilsDynMeshLayerRule& Other, bool bFacesInFaceDomain);
 
-	/** Edge when every term is an edge term (an outline, a seam), else Face. What the output natively selects. */
+	/**
+	 * Edge when every term is an edge term (an outline, a seam), Vertex when every term is a vertex term (a feather), else
+	 * Face. What the output natively selects.
+	 */
 	UE::Geometry::EGeometryElementType GetNaturalElementType() const;
 
-	/** The selected element IDs of ElementType (vertex, edge or triangle IDs). Empty when Layer is null. */
+	/**
+	 * The selected element IDs of ElementType (vertex, edge or triangle IDs). Terms over face values select nothing when
+	 * Layer is null; PartialWeights terms find their own weight layer on Mesh and select nothing when it is missing.
+	 */
 	TSet<int32> Evaluate(const UE::Geometry::FDynamicMesh3& Mesh, const UE::Geometry::FDynamicMeshPolygroupAttribute* Layer,
 		UE::Geometry::EGeometryElementType ElementType) const;
 
@@ -177,6 +196,18 @@ namespace PCGUtilsDynMeshLayerRules
 	 * mesh has none of that name. Does nothing when LayerName is None.
 	 */
 	PCGKITCHENDYNMESH_API void StampLayer(UE::Geometry::FDynamicMesh3& Mesh, FName LayerName, TFunctionRef<int32(int32)> ValueOf);
+
+	/** The vertex weight layer of that name, or null when the mesh has none or Name is None. */
+	PCGKITCHENDYNMESH_API const UE::Geometry::FDynamicMeshWeightAttribute* FindWeightLayer(const UE::Geometry::FDynamicMesh3& Mesh, FName Name);
+
+	/**
+	 * Writes a vertex weight layer: every vertex gets WeightOf(VertexID). Adds the layer when the mesh has none of that
+	 * name. Does nothing when LayerName is None.
+	 */
+	PCGKITCHENDYNMESH_API void StampWeightLayer(UE::Geometry::FDynamicMesh3& Mesh, FName LayerName, TFunctionRef<float(int32)> WeightOf);
+
+	/** Whether a weight is partial: strictly between 0 and 1, by more than rounding (1e-4). */
+	PCGKITCHENDYNMESH_API bool IsPartialWeight(float Weight);
 }
 
 template<typename GroupOfFn>

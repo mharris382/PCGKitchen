@@ -15,6 +15,8 @@
 namespace PCGDynMeshRealizeBuildersConstants
 {
 	inline const FName SeedsPin = TEXT("Seeds");
+	/** Builder On Points mode: the seed points that refer to no Builder, unchanged, for a Static Mesh Spawner or anything else. */
+	inline const FName NoBuilderPin = TEXT("No Builder");
 }
 
 /**
@@ -53,7 +55,15 @@ enum class EPCGUtilsDynMeshRealizeBuildersMode : uint8
 	 * No Seeds pin. Each Builder becomes a DynMesh as authored, like Blender's Realize Instances: its leaves keep their
 	 * authored size (Scale To Fit, Justification, Padding and Orientation do not apply), its origin sits where Space says.
 	 */
-	NoSeeds UMETA(DisplayName="No Seeds", Hidden)
+	NoSeeds UMETA(DisplayName="No Seeds", Hidden),
+
+	/**
+	 * No Builders pin (2026-12-20). Each seed point names its own Builder: a Soft Object Path attribute (Builder Attribute
+	 * Name) written by Builder | To Module Info and carried onto the points by a grammar node (Subdivide Segment, Subdivide
+	 * Spline, Duplicate Cross Sections) with Forward Attributes From Modules Info on. Points with an empty path come out
+	 * unchanged on the No Builder pin, so static mesh modules can share one grammar with Builders.
+	 */
+	BuilderOnPoints UMETA(DisplayName="Builder On Points")
 };
 
 /** What DynMesh | Copy Builders puts on its output pin. */
@@ -85,7 +95,14 @@ enum class EPCGUtilsDynMeshSeedScaleHandling : uint8
 	 * Builders fit the seed's unscaled bounds and the built mesh is then scaled by the seed's scale, so padding,
 	 * bevels and anything else sized in cm stretch with it. The behaviour before 2026-12-11.
 	 */
-	ScaleMesh UMETA(DisplayName="Scale Mesh")
+	ScaleMesh UMETA(DisplayName="Scale Mesh"),
+
+	/**
+	 * As Apply To Bounds, but an axis a Builder does not fit keeps its authored size instead of taking the seed's scale.
+	 * For grammar modules (2026-12-20): a grammar node gives a stretched module its minimum box and a scale, and a part that
+	 * should not stretch (an end flange next to a filling core) must stay its own length.
+	 */
+	BoundsOnly UMETA(DisplayName="Bounds Only")
 };
 
 /**
@@ -120,6 +137,8 @@ public:
 	virtual EPCGChangeType GetChangeTypeForProperty(const FName& InPropertyName) const override;
 	/** Seed points are world space; the mesh is made in the target actor's space. */
 	virtual bool UsesLocalSpaceConversion() const override { return true; }
+	/** Switching Mode to Builder On Points also switches Seed Scale from Apply To Bounds to Bounds Only, which grammar modules need. */
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 	virtual void PostLoad() override;
@@ -161,8 +180,18 @@ public:
 	 * bounds and scales the built mesh, which is what nodes saved before 2026-12-11 keep doing.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
-		meta=(PCG_Overridable, EditCondition="Mode == EPCGUtilsDynMeshRealizeBuildersMode::SeedPoints", EditConditionHides))
+		meta=(PCG_Overridable, EditCondition="Mode != EPCGUtilsDynMeshRealizeBuildersMode::NoSeeds", EditConditionHides))
 	EPCGUtilsDynMeshSeedScaleHandling SeedScale = EPCGUtilsDynMeshSeedScaleHandling::ApplyToBounds;
+
+	/**
+	 * Builder On Points mode: the point attribute (Soft Object Path or String) that names each point's Builder. Required;
+	 * Builder | To Module Info writes it under the same name. A point whose path is empty goes to the No Builder pin; a
+	 * path that names no loaded Builder is an error for that point. The Builder lives only until the PCG component that
+	 * stored it generates again, so use the points in the same generation.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Settings",
+		meta=(PCG_Overridable, EditCondition="Mode == EPCGUtilsDynMeshRealizeBuildersMode::BuilderOnPoints", EditConditionHides))
+	FName BuilderAttributeName = TEXT("Builder");
 
 	/**
 	 * Off on new nodes, and shown only while it is on. On: the whole Builder chain runs again for every seed, with the first
@@ -205,9 +234,12 @@ class PCGKITCHENDYNMESH_API FPCGDynMeshRealizeBuildersElement : public IPCGEleme
 public:
 	/** Resolving the target actor for local-space conversion requires the game thread. */
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
+	/** Not in Builder On Points mode: a path does not say whether the Builder behind it has changed. */
+	virtual bool IsCacheable(const UPCGSettings* InSettings) const override;
 
 protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
+	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
 };
 
 /**
@@ -245,6 +277,20 @@ namespace PCGUtilsDynMeshBuilderRealization
 		const FSeedBuilderFilter& SeedBuilderFilter = nullptr,
 		EPCGUtilsDynMeshSeedScaleHandling SeedScale = EPCGUtilsDynMeshSeedScaleHandling::ScaleMesh,
 		bool bRerunBuilderChain = true);
+
+	/**
+	 * Builder On Points mode: as Realize, with each seed point's Builder read from its BuilderAttributeName path
+	 * (PCGUtilsStoredBuilder::Resolve) instead of every Builder on the Builders pin. Seed points with an empty path are
+	 * written, unchanged, to the No Builder pin.
+	 */
+	PCGKITCHENDYNMESH_API bool RealizeBuildersOnPoints(
+		FPCGContext* Context,
+		bool bConvertSeedsToLocalSpace,
+		EPCGUtilsDynMeshBuilderOutputMode OutputMode,
+		const FText& NodeNameForMessages,
+		FName BuilderAttributeName,
+		EPCGUtilsDynMeshSeedScaleHandling SeedScale,
+		bool bRerunBuilderChain);
 
 	/**
 	 * No Seeds mode: reads the Builders pin off Context and writes each Builder, realised as authored in Space, to the

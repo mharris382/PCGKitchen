@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ScopeLock.h"
 #include "PCGData.h"
 #include "PCGUtilsDynMesh.h"
 #include "UDynamicMesh.h"
@@ -22,8 +23,10 @@ namespace PCGUtilsDynMeshResultCacheSettings
 	static TAutoConsoleVariable<int32> CVarMaxMegabytes(
 		TEXT("pcgutils.DynMeshResultCache.MaxMegabytes"),
 		1024,
-		TEXT("Most memory, in megabytes, the results stored by DynMesh nodes with Cache Result on may hold together. ")
-		TEXT("Least recently used results are dropped past it. A single result larger than this is not stored."));
+		TEXT("Most memory, in megabytes, the results stored by DynMesh nodes with Cache Result on (and Fracture | Path with Cache ")
+		TEXT("Cutter on) may hold together. Least recently used results are dropped past it, also when it is lowered. A single ")
+		TEXT("result larger than this is not stored. 0 stores nothing and drops everything."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { FPCGUtilsDynMeshResultCache::Get().EvictToLimit(); }));
 
 	static FAutoConsoleCommand CmdClear(
 		TEXT("pcgutils.DynMeshResultCache.Clear"),
@@ -38,16 +41,16 @@ namespace PCGUtilsDynMeshResultCacheSettings
 			const FPCGUtilsDynMeshResultCache& Cache = FPCGUtilsDynMeshResultCache::Get();
 			const FPCGUtilsDynMeshResultCacheStats Stats = Cache.GetStats();
 			UE_LOG(LogPCGUtilsDynMesh, Display,
-				TEXT("DynMesh result cache: %d results, %.1f MB of %d MB. Reused %lld, built %lld, stored %lld, dropped for space %lld, too large to store %lld."),
+				TEXT("DynMesh result cache: %d results, %.1f MB of %d MB (peak %.1f MB). Reused %lld, built %lld, stored %lld, dropped for space %lld, too large to store %lld."),
 				Cache.NumEntries(), static_cast<double>(Cache.NumBytes()) / (1024.0 * 1024.0), CVarMaxMegabytes.GetValueOnAnyThread(),
-				Stats.Hits, Stats.Misses, Stats.Stores, Stats.Evictions, Stats.TooLarge);
+				static_cast<double>(Stats.PeakBytes) / (1024.0 * 1024.0), Stats.Hits, Stats.Misses, Stats.Stores, Stats.Evictions, Stats.TooLarge);
 		}));
 
 	static int64 MeshBytes(const UPCGDynamicMeshData* MeshData)
 	{
 		const UDynamicMesh* MeshObject = MeshData ? MeshData->GetDynamicMesh() : nullptr;
 		const UE::Geometry::FDynamicMesh3* Mesh = MeshObject ? MeshObject->GetMeshPtr() : nullptr;
-		return Mesh ? static_cast<int64>(Mesh->GetByteCount()) : 0;
+		return Mesh ? FPCGUtilsDynMeshResultCache::EstimateMeshBytes(*Mesh) : 0;
 	}
 
 	static bool UsesWorld(const UPCGDynamicMeshData* MeshData, const UWorld* World)
@@ -85,9 +88,52 @@ FPCGUtilsDynMeshResultCache::FPCGUtilsDynMeshResultCache()
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FPCGUtilsDynMeshResultCache::HandleWorldCleanup);
 }
 
+int64 FPCGUtilsDynMeshResultCache::EstimateMeshBytes(const UE::Geometry::FDynamicMesh3& Mesh)
+{
+	const int64 PerVertex = sizeof(FVector3d)
+		+ (Mesh.HasVertexNormals() ? sizeof(FVector3f) : 0)
+		+ (Mesh.HasVertexColors() ? sizeof(FVector3f) : 0)
+		+ (Mesh.HasVertexUVs() ? sizeof(FVector2f) : 0);
+	const int64 PerTriangle = 2 * sizeof(UE::Geometry::FIndex3i) + (Mesh.HasTriangleGroups() ? sizeof(int32) : 0);
+	const int64 PerEdge = 4 * sizeof(int32);
+	return static_cast<int64>(Mesh.GetByteCount())
+		+ PerVertex * Mesh.MaxVertexID() + PerTriangle * Mesh.MaxTriangleID() + PerEdge * Mesh.MaxEdgeID();
+}
+
+int32 FPCGUtilsDynMeshResultCache::NumEntries() const
+{
+	FScopeLock ScopeLock(&Lock);
+	return Entries.Num();
+}
+
+int64 FPCGUtilsDynMeshResultCache::NumBytes() const
+{
+	FScopeLock ScopeLock(&Lock);
+	return TotalBytes;
+}
+
+FPCGUtilsDynMeshResultCacheStats FPCGUtilsDynMeshResultCache::GetStats() const
+{
+	FScopeLock ScopeLock(&Lock);
+	return Stats;
+}
+
+void FPCGUtilsDynMeshResultCache::ResetStats()
+{
+	FScopeLock ScopeLock(&Lock);
+	Stats = FPCGUtilsDynMeshResultCacheStats();
+	Stats.PeakBytes = TotalBytes;
+}
+
+void FPCGUtilsDynMeshResultCache::EvictToLimit()
+{
+	FScopeLock ScopeLock(&Lock);
+	EvictIfNeeded();
+}
+
 TSharedPtr<const FPCGUtilsDynMeshCachedResult> FPCGUtilsDynMeshResultCache::Find(const FPCGUtilsDynMeshContentHash& Key)
 {
-	check(IsInGameThread());
+	FScopeLock ScopeLock(&Lock);
 	if (FEntry* Entry = Entries.Find(Key))
 	{
 		Entry->LastUsed = ++UseCounter;
@@ -100,12 +146,18 @@ TSharedPtr<const FPCGUtilsDynMeshCachedResult> FPCGUtilsDynMeshResultCache::Find
 
 void FPCGUtilsDynMeshResultCache::Store(const FPCGUtilsDynMeshContentHash& Key, TSharedRef<FPCGUtilsDynMeshCachedResult> Result)
 {
-	check(IsInGameThread());
+	// Measured before the lock: it walks the meshes.
 	Result->Bytes = PCGUtilsDynMeshResultCacheSettings::MeshBytes(Result->Output);
 	for (const FPCGUtilsDynMeshCachedResult::FAuxiliaryMesh& Auxiliary : Result->AuxiliaryMeshes)
 	{
 		Result->Bytes += PCGUtilsDynMeshResultCacheSettings::MeshBytes(Auxiliary.MeshData);
 	}
+	if (Result->Payload)
+	{
+		Result->Bytes += Result->Payload->GetByteCount();
+	}
+
+	FScopeLock ScopeLock(&Lock);
 
 	const int64 MaxBytes = static_cast<int64>(FMath::Max(0, PCGUtilsDynMeshResultCacheSettings::CVarMaxMegabytes.GetValueOnAnyThread())) * 1024 * 1024;
 	if (Result->Bytes > MaxBytes)
@@ -127,6 +179,7 @@ void FPCGUtilsDynMeshResultCache::Store(const FPCGUtilsDynMeshContentHash& Key, 
 	TotalBytes += Result->Bytes;
 	++Stats.Stores;
 	EvictIfNeeded();
+	Stats.PeakBytes = FMath::Max(Stats.PeakBytes, TotalBytes);
 }
 
 void FPCGUtilsDynMeshResultCache::EvictIfNeeded()
@@ -157,13 +210,14 @@ void FPCGUtilsDynMeshResultCache::EvictIfNeeded()
 
 void FPCGUtilsDynMeshResultCache::Clear()
 {
-	check(IsInGameThread());
+	FScopeLock ScopeLock(&Lock);
 	Entries.Reset();
 	TotalBytes = 0;
 }
 
 void FPCGUtilsDynMeshResultCache::HandleWorldCleanup(UWorld* World, bool /*bSessionEnded*/, bool /*bCleanupResources*/)
 {
+	FScopeLock ScopeLock(&Lock);
 	if (!World || Entries.IsEmpty())
 	{
 		return;
@@ -187,6 +241,7 @@ void FPCGUtilsDynMeshResultCache::HandleWorldCleanup(UWorld* World, bool /*bSess
 
 void FPCGUtilsDynMeshResultCache::AddReferencedObjects(FReferenceCollector& Collector)
 {
+	FScopeLock ScopeLock(&Lock);
 	for (TPair<FPCGUtilsDynMeshContentHash, FEntry>& Pair : Entries)
 	{
 		FPCGUtilsDynMeshCachedResult& Result = *Pair.Value.Result;

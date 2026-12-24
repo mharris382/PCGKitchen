@@ -108,6 +108,13 @@ struct PCGKITCHENGEOMETRYCOLLECTION_API FPCGUtilsGeometryCollectionPublishOption
 	 * in as well, so identical collections started by two different nodes are separate lineages too.
 	 */
 	uint64 LineageSeed = 0;
+
+	/**
+	 * PublishRevision only: the caller has already run Normalize on the collection with these same options (GC | Fracture
+	 * does it on its background solve, so the game thread does not pay for it) and Normalize removed this many geometry
+	 * elements. Publishing then skips normalisation. INDEX_NONE, the default, means the publisher normalises.
+	 */
+	int32 AlreadyNormalizedGeometryRemoved = INDEX_NONE;
 };
 
 /**

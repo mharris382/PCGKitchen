@@ -25,3 +25,23 @@ An authored `None` is emitted as a valid Name value when extraction is enabled. 
 produces a warning and skips that optional attribute. Existing attributes of a different type are preserved if
 they collide with the requested name. Existing assets need no migration: the new labels default to `None`, and
 the new extraction flags default to off.
+
+## A pin per marker name
+
+**Get Marker Data > Marker Name Pins** lists marker names; each adds an output pin of that name after Out. A marker
+whose Marker Name equals one of them goes out on that pin, and every other marker, unnamed ones included, goes out
+on Out. Names match exactly. An empty name, a repeated name and `Out` add no pin. A tool that reads a sword's
+`Pommel`, `Blade`, `Hilt` and `Guard` markers can wire each straight from its own pin instead of filtering Out by
+`MarkerName`. The list is not overridable, because a running graph cannot change its node's pins.
+
+## Editor display
+
+PCG Marker components draw their outline with **Marker > Editor > Line Thickness** (1 by default) and **Selected
+Line Thickness** (2). With **Use Color Opacity For Lines** on (the default), the outline takes the alpha of Editor
+Unselected Color / Editor Selected Color; off, it is opaque.
+
+A PCG Spline (and Shape or Child spline) whose component **Visible** flag is off draws no curve, points or tangent
+handles in the editor, even with its actor selected, as a hidden marker already did. A tool that accepts either a
+spline or markers can hide whichever control it is not using, for example with `SetVisibility(false)` in its
+construction script. The engine spline's **Draw Debug** still separately controls the curve shown when the actor is
+not selected.

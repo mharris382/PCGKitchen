@@ -3,6 +3,7 @@
 #include "Elements/Edit/PCGGeometryCollectionApplyPointsByBone.h"
 
 #include "Elements/Edit/PCGGeometryCollectionTransformBones.h"
+#include "PCGUtilsCustomVersion.h"
 #include "Elements/PCGUtilsDynMeshSpaceHelpers.h"
 #include "Helpers/PCGUtilsParallelInputs.h"
 
@@ -53,6 +54,19 @@ FText UPCGGeometryCollectionApplyPointsByBoneSettings::GetNodeTooltipText() cons
 		"collection itself is unchanged, so selections authored against it still resolve.");
 }
 #endif
+
+void UPCGGeometryCollectionApplyPointsByBoneSettings::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FPCGUtilsCustomVersion::GUID);
+	// Before the saved properties are read, and only for real loads of saved data (duplication and undo carry current values).
+	if (Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() &&
+		!Ar.HasAnyPortFlags(PPF_Duplicate | PPF_DuplicateForPIE) && !HasAnyFlags(RF_ClassDefaultObject) &&
+		Ar.CustomVer(FPCGUtilsCustomVersion::GUID) < FPCGUtilsCustomVersion::ApplyPointsByBoneFilterAll)
+	{
+		AttributeFilter = EPCGGeometryCollectionApplyAttributeFilter::ExistingBoneAttributes;
+	}
+	Super::Serialize(Ar);
+}
 
 TArray<FPCGPinProperties> UPCGGeometryCollectionApplyPointsByBoneSettings::InputPinProperties() const
 {

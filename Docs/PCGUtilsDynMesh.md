@@ -53,7 +53,7 @@ preview shows. Fitting happens only when it is placed on something: Copy Builder
 Path (each segment). There the whole mesh is scaled and aligned by the Fitting of the shape the chain started from, with
 whatever a Builder | Refit changed. So a bevel or an inset stretches with the fit, as it would on any mesh.
 
-A Boolean fits InB to InA and then counts as one mesh with InA's fitting. A Builder made of several Builders another way (Merge, Mirror Object, Retarget) has no single fitting: each part is placed
+A Boolean places InB on InA (fitting it to InA's box only with Apply Fitting on) and then counts as one mesh with InA's fitting. A Builder made of several Builders another way (Merge, Mirror Object, Retarget) has no single fitting: each part is placed
 by its own and the parts are then combined.
 
 A node in the chain sees the Builder's own mesh, before it is placed. So a Selector that compares with the world (In
@@ -493,8 +493,10 @@ Moves, turns and scales a mesh, or only the vertices of a Selection or Selector.
 | Fix Orientation For Negative Scale (advanced) | on | Whole mesh only: flips the triangles when Scale mirrors the mesh. |
 | Recompute Selection Normals (advanced) | on | Partial transforms: recomputes the normals of triangles touching a moved vertex. |
 
-Scale is applied first, then Rotation, then Offset, all in the frame Pivot and Orientation give. A whole-mesh
-transform also moves the Builder frame; a partial or per-island one does not.
+Scale is applied first, then Rotation, then Offset, all in the frame Pivot and Orientation give. Only the vertices move:
+the Builder frame stays where it was (2026-12-23), so a Builder flipped upside down still has Z up, and whatever is fitted
+to it afterwards measures its box from where its vertices are. Before then a whole-mesh transform turned the frame too.
+Test: `PCGUtils.DynMesh.BuilderFinishedMesh.TransformKeepsTheBuilderFrame`.
 
 - **`@Data` reads are strict.** In `@Data` mode the attribute must be on every input: a missing attribute or a wrong
   type fails that input with an error naming the setting, the attribute and the input
@@ -867,13 +869,23 @@ A Refit after a Merge fits the merged result as a whole. To fit the parts separa
 
 ### DynMesh Boolean
 
-**In a Builder chain, InA is the frame and InB is fitted to it (2026-12-18).** InA's mesh, as it is, gives the bounding box;
-InB is placed in that box by its own fitting settings (Scale To Fit, Justification, Padding, Orientation), and then the two
-are combined. So a detail Builder with Scale To Fit Fill covers InA whatever size it was authored at. Every InB of a
-sequence fits InA's original box, not the result so far. The result is one finished mesh that carries InA's fitting.
-`Builder | To DynMesh`, the Builder preview and Copy Builders with Rerun Builder Chain (Legacy) on do the same. Before this,
-InA and InB were each fitted to the seed. Planar Boolean works the same way; DynMesh inputs are never moved.
-Test: `PCGUtils.DynMesh.BuilderFinishedMesh.BooleanFitsBToA`.
+**In a Builder chain, InA is the frame and InB is placed on it (2026-12-18).** The result is one finished mesh that carries
+InA's fitting. Whether InB is fitted to InA is the node's **Fitting** group (2026-12-23):
+
+| Setting | Default | |
+|---|---|---|
+| Apply Fitting | off | Off: InB is not fitted. It keeps its own size, and its pivot sits on InA's frame origin, as authored. The rest of the group is hidden. |
+| Apply Scale To Fit | X, Y, Z | The axes InB's own Scale To Fit sizes. An axis that is off keeps InB's size. |
+| Apply Alignment | X, Y, Z | The axes InB's own Justification moves. An axis that is off leaves InB's pivot on the frame origin. |
+| Apply Padding Min / Max | on | Off: InB's own padding at that corner is ignored. |
+
+With Apply Fitting on, InA's mesh as it is gives the box (measured from its vertices), and InB's own fitting settings place
+InB in it. So a detail Builder with Scale To Fit Fill covers InA whatever size it was authored at. Every InB of a sequence
+fits InA's original box, not the result so far. `Builder | To DynMesh`, the Builder preview and Copy Builders with Rerun
+Builder Chain (Legacy) on do the same. Planar Boolean has the same group; DynMesh inputs are never moved. Nodes saved
+before 2026-12-23 (save version `OperandFittingOptIn`) load with Apply Fitting on and every part applied, which is what they
+did. Before 2026-12-18 InA and InB were each fitted to the seed. Tests: `PCGUtils.DynMesh.BuilderFinishedMesh.BooleanFitsBToA`,
+`PCGUtils.DynMesh.BuilderFinishedMesh.BooleanFittingIsOptIn`.
 
 Vertex colors (2026-12-19): when only one mesh has them, the other's faces get white (1, 1, 1, 1). The engine Boolean
 copies colors only when both meshes have them, so InB's were lost. Test: `PCGUtils.DynMesh.Boolean.OneSidedVertexColors`.
@@ -979,7 +991,8 @@ Every output reads **one region layer** the node writes on its result while any 
 PolyGroup layer, an int32 per face, named by **Selection Layer Name** (None: an automatic per-node name). What an
 output selects is a rule over those face values (`FPCGUtilsDynMeshLayerRule`): faces with some values, the edges where
 faces of two value sets meet (an interface), or the open edges of faces with some values. UE 5.8 has no edge or vertex
-layers, so edge outputs are always rules over face values. Each output is read directly in every domain, never
+PolyGroup layers, so edge outputs are always rules over face values. The exception is **Feathered** (Shrinkwrap, 2026-12-23):
+the vertices a Feathered Selection Restoration moved part of the way, read from a named vertex weight layer. Each output is read directly in every domain, never
 converted from faces: a face output gives its faces, their edges or their corners; an edge output gives its edges,
 their ends, or the faces either side. Because the layer travels with the mesh, the Selectors work in Builder chains
 (realised later) and after a Transform. Limits: **Remesh** and other nodes that regenerate PolyGroup layers drop the
@@ -1291,8 +1304,7 @@ selections stay valid and Builder inputs are supported. Coverage: `PCGUtils.DynM
 
 ## Materials by selection
 
-**DynMesh | Set Material** assigns a material to a whole mesh, or to a selection of it (a Selection input or a
-connected Selector).
+**DynMesh | Set Material** assigns a material to a whole mesh, or to a selection of it (a Selection input or a connected Selector).
 
 With no selection the whole mesh is assigned. Two advanced settings, taken over from the removed `Assign Material`
 node (saved nodes of that class load as this one), apply only then: **Material Slot** (default 0) is the slot the
@@ -1311,6 +1323,29 @@ With a selection, only the selected triangles change:
   cover them, with empty slots.
 
 With no selection the whole mesh is set to the one material.
+
+All of the above is **Mode** = Assign, the default and the mode every saved node loads with. Two more modes
+(2026-12-22) write **Default Material** instead and never read Material. Neither needs a selection or a Selector:
+
+| Mode | What it does |
+| --- | --- |
+| Assign | Material goes on the whole mesh or the selection, as described above |
+| Assign If Unassigned | A mesh with no material at all (no list, or a list of empty slots) is given Default Material. A mesh with any material is passed through untouched |
+| Fill Empty Slots | Every slot without a material is given Default Material, including slots triangles use that the list does not have. Slots that have a material are kept |
+
+With a selection, the two fallback modes look only at the selected triangles. A slot shared with triangles outside
+the selection is not filled where it is; its selected triangles move to a slot holding Default Material. A mesh that
+needs nothing is not modified and Default Material is not read for it, so it may be unset or missing there.
+
+**Material** and **Default Material** are input shorthands: a material picked on the node, or `@Data` to read a
+Soft Object Path or String attribute from each mesh (defaults `@Data.Material` and `@Data.DefaultMaterial`), or from
+each Builder when it is realised. The attribute is required on every mesh that needs the value, and the picked
+material is never used in its place. Each failure is its own error naming the setting, the input index, the attribute
+and the path: attribute missing, empty path, asset that cannot be loaded, asset that is not a material. Override pins:
+`Material`, `MaterialAttribute`, `DefaultMaterial`, `DefaultMaterialAttribute`, `Mode`.
+
+A typical tool ends with Assign If Unassigned and its own default material, so parts that brought a material keep it.
+See [Builder Assembly](PCGUtilsDynMesh/BuilderAssembly.md). Coverage: `PCGUtils.DynMesh.SetMaterial.*`.
 
 ## Shared geometry utilities
 
@@ -1748,12 +1783,13 @@ the Geometry Script functions it runs ("apply simplify to tolerance"). The separ
 palette; saved ones still load and run. It uses the standard unified DynMesh/Selection input plus optional Selector, and the same immutable operation supports
 deferred Builder chains. Selection regions are restored before optional ID compaction.
 
-**DynMesh | Merge** welds vertices, like Blender's Merge menu. It is one node with four palette entries, set by
-`Mode`:
+**DynMesh | Merge Verts** welds vertices, like Blender's Merge menu. It is one palette entry (also found as *Merge Verts
+By Distance*), and `Mode` chooses the weld; the node's subtitle shows it. It is named Merge Verts so that it is not
+confused with **DynMesh | Merge**, which combines meshes. The modes:
 
-- **DynMesh | Merge by Distance** welds vertices closer than `Merge Distance` (chained: A near B and B near C welds
+- **By Distance** welds vertices closer than `Merge Distance` (chained: A near B and B near C welds
   all three). `Average Position` puts the welded vertex at the average; off, at the lowest-ID vertex.
-- **DynMesh | Merge at First**, **at Last** and **at Center** weld groups of vertices, however far apart. These modes
+- **At First**, **At Last** and **At Center** weld groups of vertices, however far apart. These modes
   add a required **Groups** pin between `In` and `Selector`. Each point data on it is one group; each point names a
   mesh vertex through `Vertex Index Attribute` (default `VertexIndex`, what To Points and Selection To Points write);
   point order is selection order, so sort the points to choose which vertex is first or last. The welded vertex
@@ -1945,7 +1981,7 @@ as open. The other Boolean properties are attribute-only for now.
 **Inline writes.** The reading and writing live in `PCGUtilsDynMeshProperties` (`Geometry/PCGUtilsDynMeshProperties.h`),
 not on the node. A process node exposes a `FPCGUtilsDynMeshFreeProperties` UPROPERTY and returns it from
 `GetInlineFreeProperties()`; the process base validates the names once and writes after each successful input.
-Simplify, Remesh, Self Union, Merge by Distance, Delete, Planar Cut, Mirror, Array, Separate (both outputs) and
+Simplify, Remesh, Self Union, Merge Verts, Delete, Planar Cut, Mirror, Array, Separate (both outputs) and
 every topology-base node (Extrude, Extrude to Paths, Inset, Bevel, Fill Holes) offer this under the *Mesh Stats* header, all off by
 default. Default names match the Properties node, so a renamed write before an operation (`PrevTriCount`) and a
 default-named write after it can be subtracted. Builder results are the exception: a Builder has no
@@ -1955,6 +1991,8 @@ uses its own operand executor and does not offer inline writes yet. Coverage: `P
 ## Offset Surface and Displace
 
 **DynMesh | Offset Surface** grows or shrinks a mesh along its faces, with per-direction flags like the voxel node: see [Offset Surface](PCGUtilsDynMesh/OffsetSurface.md). **DynMesh | Displace** moves vertices by a texture, with mesh-UV, triplanar or planar mapping, a per-axis scale and a per-vertex Magnitude from vertex color or a Painter: see [Displace](PCGUtilsDynMesh/Displace.md) Its second palette entry, **DynMesh | Randomize**, moves each vertex by a random offset between a Min and a Max (per axis, or along the normal or a fixed direction), seeded like GC | Transform Bones so seams stay closed, with an optional Limit To Triangle Size that stops faces folding.
+
+**DynMesh | Shrinkwrap** projects a mesh's vertices onto a target mesh (nearest point, along the vertex normal or along a fixed direction), with an offset, a maximum distance, a strength and a feathered selection: see [Shrinkwrap](PCGUtilsDynMesh/Shrinkwrap.md).
 
 **Per-vertex amounts.** Displace (Magnitude), Extrude Faces and Inset Faces (Distance), Bevel Edges (Bevel Distance,
 per edge endpoint) and Transform (how much of the transform each vertex gets) can vary their amount per vertex with
@@ -2594,6 +2632,49 @@ NOT has exactly one child, so priority only matters when that NOT group is neste
 Attribute-only whole-mesh operations may eventually need dedicated compositors for colors, UVs, normals,
 materials, polygroups, or weight maps. Do not misuse vertex-position restoration for non-position results.
 
+## Sampling the surface
+
+`DynMesh | Sample` puts points on a mesh, or on the part a Selection or Selector picks. `Sampling Method` is the vanilla
+Mesh Sampler's: one point per triangle, one per vertex, or Poisson. Radii and distances are in the mesh's own units, so a
+scaled actor scales them.
+
+**Radius (Poisson).** A sample's radius is half the least spacing around it. `Radius Mode`:
+
+- `Single` (default): one `Sampling Radius`, a constant or `@Data` (default attribute `SamplingRadius`). `Non Uniform
+  Sampling Options` can vary it at random.
+- `Painter Range` (2026-12-23): adds a required `Painter` pin after the mesh. The Painter's value, clamped to 0 to 1, picks
+  each sample's radius between `Radius Min` and `Radius Max` (constants or `@Data`; defaults `RadiusMin`, `RadiusMax`).
+  `Painter Channel` is the channel read from a color Painter. Where the Painter has no value the radius is Radius Min, with
+  a warning.
+
+`Painter Evaluation` is where the Painter is read on each triangle. `Barycentric` (default) reads the three corners and
+interpolates to every candidate sample. `Corner Average` reads the corners and gives the triangle their average. `Triangle
+Center` reads the Painter once at the centre, on a copy of the mesh with a vertex added there; a Painter that looks values up
+by vertex ID has none for that vertex, so use a corner mode with it. Painters are evaluated on the whole source mesh, not
+only the selected part, or on the voxelized mesh when `Voxelize` is on.
+
+Two samples conflict when they are closer than the **sum of their radii** (twice their average). With equal radii that is the
+Single mode's least spacing, though the two samplers pack differently, so counts differ. A sample that does not fit is dropped, never shrunk. `Sampling Method Version` does not apply: this
+mode has its own sampler, with a hash grid sized for the largest radius (`PCGUtilsDynMeshSurfaceSampling`).
+
+**Falloff (2026-12-23).** Fades the samples out toward the edge of the selection, with every Sampling Method, by removing
+samples at random (repeatable for a seed). `Falloff Mode`:
+
+- `None` (default).
+- `Constant`: keeps the share `Falloff Density` everywhere within `Falloff Distance` of the edge.
+- `Distance`: keeps none at the edge and all from `Falloff Distance` inward, along `Falloff Shape` (Linear by default; the
+  shared falloff shapes).
+
+`Falloff Distance` is a constant or `@Data` (default `FalloffDistance`). It is the straight distance to the nearest boundary
+edge, not a distance along the surface, so on a tightly folded surface it can reach across the fold. `Vary Falloff By Angle`
+multiplies it by `Falloff Up Scale` or `Falloff Down Scale` for samples above or below the edge (world up), blended in by the
+sine of the slope: at 30 degrees half of the scale applies. With it on, each nearby stretch of the edge has its own reach and
+the one a sample is relatively closest to decides. The edge is where selected triangles meet unselected ones. `Falloff From Open Edges`
+adds the mesh's own open edges; it is off because an unwelded seam is one too. `Max Num Samples` applies before the falloff.
+
+Nodes saved before 2026-12-23 load unchanged: the old `Sampling Options` struct is copied into the separate settings and the
+override pins keep their names. A radius of 0 or less is now an error. Tests: `PCGUtils.DynMesh.Sample.*`.
+
 ## Mesh vertices to points
 
 `DynMesh | To Points` emits one point per mesh vertex in vertex-index order. Point Z follows
@@ -2648,6 +2729,9 @@ Under **Advanced**, `Write Mesh ID` (on) stamps the points with the mesh's ID an
 to each Builder); `Builder | Set Module Info` writes the same values to the Builders' `@Data`. `DynMesh | Copy Builders`
 in Builder On Points mode places the Builder each grammar point names. See
 [Builders as grammar modules](PCGUtilsDynMesh/GrammarModules.md).
+
+For a tool whose parts are chosen on the actor rather than wired in the graph (a main Builder graph plus layers per
+part, built by shipped subgraphs), see [Builder Assembly](PCGUtilsDynMesh/BuilderAssembly.md).
 
 ## Coordinate spaces
 

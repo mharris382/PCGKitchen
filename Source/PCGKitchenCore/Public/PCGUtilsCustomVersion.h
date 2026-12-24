@@ -259,6 +259,26 @@ struct PCGKITCHENCORE_API FPCGUtilsCustomVersion
 		 */
 		OffsetSurfaceContactsAndLimits,
 
+		/**
+		 * GC | Apply Points By Bone's Attribute Filter defaults to All for new nodes (2026-12-22). Nodes saved before this
+		 * load with Existing Bone Attributes, which was the default and so never saved.
+		 */
+		ApplyPointsByBoneFilterAll,
+
+		// DynMesh | Boolean and Planar Boolean got Fitting (Apply Fitting off by default): a Builder on InB is no longer
+		// fitted to InA's box unless asked. Nodes saved before this load with every part of the fitting applied.
+		OperandFittingOptIn,
+
+		// Builder | Refit's settings moved into Refit Settings, with Padding Min/Max as padding overrides (operation and
+		// axes). Nodes saved before this copy their old settings in.
+		RefitSettingsStruct,
+
+		/**
+		 * DynMesh | Sample: the Poisson options struct became separate settings, with Sampling Radius a constant-or-@Data
+		 * shorthand (2026-12-23). Nodes saved before this have the struct's values copied across.
+		 */
+		SampleRadiusShorthands,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
